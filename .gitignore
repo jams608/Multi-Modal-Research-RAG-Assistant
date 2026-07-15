@@ -1,0 +1,38 @@
+# Secrets and environment
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+
+# Local models and application-generated data
+models/
+data/
+storage/
+research_rag.db
+*.db
+*.sqlite
+*.sqlite3
+tmp_chroma_test/
+
+# Local AI tool configuration
+.agents/
+.codex/
+
+# Python tooling
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
