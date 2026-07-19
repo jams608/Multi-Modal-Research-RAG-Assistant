@@ -8,11 +8,16 @@
 models/
 data/
 storage/
+*.pdf
 research_rag.db
 *.db
 *.sqlite
 *.sqlite3
 tmp_chroma_test/
+
+# Runtime logs
+logs/
+*.log
 
 # Local AI tool configuration
 .agents/

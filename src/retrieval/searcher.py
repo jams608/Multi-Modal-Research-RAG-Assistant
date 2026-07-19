@@ -1,5 +1,9 @@
 from src.database.connection import get_session
-from src.database.repository import get_chunk_by_embedding_id, get_paper_by_id
+from src.database.repository import (
+    get_chunk_by_embedding_id,
+    get_paper_by_id,
+    get_paper_ids_by_library,
+)
 from src.embeddings.text_embedder import embed_query
 from src.retrieval.vector_store import query_texts, query_figure_captions, query_images
 
@@ -7,17 +11,44 @@ from src.retrieval.vector_store import query_texts, query_figure_captions, query
 _HYBRID_ALPHA = 0.5
 
 
-def search(query: str, k_text: int = 5, k_images: int = 3, mode: str = "text_only") -> dict:
-    text_results = _search_text(query, k=k_text)
+def search(
+    query: str,
+    k_text: int = 5,
+    k_images: int = 3,
+    mode: str = "text_only",
+    library_id: str | None = None,
+) -> dict:
+    where = _library_filter(library_id)
+    if library_id and where is None:
+        return {"text_results": [], "image_results": []}
+
+    text_results = _search_text(query, k=k_text, where=where)
     image_results = []
     if mode in ("multimodal", "image"):
-        image_results = _search_images(query, k=k_images)
+        image_results = _search_images(query, k=k_images, where=where)
     return {"text_results": text_results, "image_results": image_results}
 
 
-def _search_text(query: str, k: int = 5) -> list[dict]:
+def _library_filter(library_id: str | None) -> dict | None:
+    if not library_id:
+        return None
+    session = get_session()
+    try:
+        paper_ids = get_paper_ids_by_library(session, library_id)
+    finally:
+        session.close()
+    if not paper_ids:
+        return None
+    return {"library_id": library_id}
+
+
+def _search_text(
+    query: str,
+    k: int = 5,
+    where: dict | None = None,
+) -> list[dict]:
     vec = embed_query(query)
-    raw = query_texts(vec, k=k)
+    raw = query_texts(vec, k=k, where=where)
 
     results = []
     session = get_session()
@@ -45,16 +76,20 @@ def _search_text(query: str, k: int = 5) -> list[dict]:
     return results
 
 
-def _search_images(query: str, k: int = 3) -> list[dict]:
+def _search_images(
+    query: str,
+    k: int = 3,
+    where: dict | None = None,
+) -> list[dict]:
     """Hybrid retrieval: BGE-M3 caption + CLIP visual, fused by weighted score."""
     # BGE-M3 caption search
     text_vec = embed_query(query)
-    caption_raw = query_figure_captions(text_vec, k=10)
+    caption_raw = query_figure_captions(text_vec, k=10, where=where)
 
     # CLIP visual search
     from src.embeddings.image_embedder import embed_query as clip_embed_query
     clip_vec = clip_embed_query(query)
-    image_raw = query_images(clip_vec, k=10)
+    image_raw = query_images(clip_vec, k=10, where=where)
 
     # Build score maps keyed by image_path
     caption_scores: dict[str, float] = {}

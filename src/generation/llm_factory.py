@@ -17,13 +17,14 @@ def create_llm(
     model: str | None = None,
     temperature: float = 0.3,
     max_tokens: int = 4096,
+    api_key: str | None = None,
 ) -> BaseChatModel:
     if provider == "openai":
         return ChatOpenAI(
             model=model or "gpt-4o",
             temperature=temperature,
             max_tokens=max_tokens,
-            api_key=settings.openai_api_key,
+            api_key=settings.openai_api_key if api_key is None else api_key,
             base_url=settings.openai_base_url or None,
         )
     elif provider == "claude":
@@ -31,7 +32,7 @@ def create_llm(
             model=model or "claude-sonnet-4-20250514",
             temperature=temperature,
             max_tokens=max_tokens,
-            api_key=settings.anthropic_api_key,
+            api_key=settings.anthropic_api_key if api_key is None else api_key,
         )
     elif provider == "deepseek":
         return ChatOpenAI(
@@ -39,7 +40,7 @@ def create_llm(
             temperature=temperature,
             max_tokens=max_tokens,
             base_url="https://api.deepseek.com/v1",
-            api_key=settings.deepseek_api_key,
+            api_key=settings.deepseek_api_key if api_key is None else api_key,
         )
     elif provider == "doubao":
         return ChatOpenAI(
@@ -47,7 +48,7 @@ def create_llm(
             temperature=temperature,
             max_tokens=max_tokens,
             base_url=settings.doubao_base_url,
-            api_key=settings.doubao_api_key,
+            api_key=settings.doubao_api_key if api_key is None else api_key,
         )
     else:
         raise ValueError(f"Unknown provider: {provider}")

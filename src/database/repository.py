@@ -1,7 +1,37 @@
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 
-from src.database.models import Paper, Chunk, ImageRecord, Conversation, Message
+from src.database.models import (
+    DEFAULT_LIBRARY_ID,
+    Chunk,
+    Conversation,
+    ImageRecord,
+    Library,
+    Message,
+    Paper,
+)
+
+
+def create_library(session: Session, name: str) -> Library:
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Library name cannot be empty.")
+    existing = session.query(Library).filter(Library.name.ilike(clean_name)).first()
+    if existing:
+        return existing
+    library = Library(name=clean_name)
+    session.add(library)
+    session.commit()
+    session.refresh(library)
+    return library
+
+
+def list_libraries(session: Session) -> list[Library]:
+    return session.query(Library).order_by(Library.created_date, Library.name).all()
+
+
+def get_library(session: Session, library_id: str) -> Library | None:
+    return session.query(Library).filter_by(id=library_id).first()
 
 
 def add_paper(session: Session, paper_data: dict) -> Paper:
@@ -29,8 +59,11 @@ def list_papers(
     limit: int = 50,
     tag_filter: str | None = None,
     search: str | None = None,
+    library_id: str | None = None,
 ) -> list[Paper]:
     q = session.query(Paper)
+    if library_id:
+        q = q.filter(Paper.library_id == library_id)
     if search:
         q = q.filter(
             (Paper.title.ilike(f"%{search}%"))
@@ -38,6 +71,15 @@ def list_papers(
         )
     q = q.order_by(desc(Paper.added_date))
     return q.offset(offset).limit(limit).all()
+
+
+def get_paper_ids_by_library(session: Session, library_id: str) -> list[str]:
+    return [
+        paper_id
+        for (paper_id,) in session.query(Paper.id)
+        .filter(Paper.library_id == library_id)
+        .all()
+    ]
 
 
 def delete_paper(session: Session, paper_id: str) -> None:
@@ -91,9 +133,18 @@ def get_images_by_paper(session: Session, paper_id: str) -> list[ImageRecord]:
 
 
 def create_conversation(
-    session: Session, title: str, llm_provider: str, llm_model: str
+    session: Session,
+    title: str,
+    llm_provider: str,
+    llm_model: str,
+    library_id: str = DEFAULT_LIBRARY_ID,
 ) -> Conversation:
-    conv = Conversation(title=title, llm_provider=llm_provider, llm_model=llm_model)
+    conv = Conversation(
+        title=title,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        library_id=library_id,
+    )
     session.add(conv)
     session.commit()
     session.refresh(conv)
@@ -110,6 +161,17 @@ def list_conversations(session: Session) -> list[Conversation]:
         .order_by(desc(Conversation.created_date))
         .all()
     )
+
+
+def update_conversation_library(
+    session: Session, conv_id: str, library_id: str
+) -> Conversation | None:
+    conv = get_conversation(session, conv_id)
+    if conv:
+        conv.library_id = library_id
+        session.commit()
+        session.refresh(conv)
+    return conv
 
 
 def delete_conversation(session: Session, conv_id: str) -> None:

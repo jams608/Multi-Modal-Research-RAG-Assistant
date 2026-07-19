@@ -4,11 +4,13 @@ from pathlib import Path
 
 from PIL import Image
 from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.runnables import RunnableConfig
 
 from src.graph.state import RAGState
 from src.retrieval.searcher import search
 from src.generation.llm_factory import create_llm, supports_vision
 from src.generation.prompts import TEXT_RAG_PROMPT, MULTIMODAL_RAG_PROMPT
+from src.generation.runtime_credentials import get_runtime_credentials
 
 _MULTIMODAL_KEYWORDS = [
     "figure", "image", "diagram", "plot", "chart", "table",
@@ -32,12 +34,22 @@ def classify_query(state: RAGState) -> dict:
 
 
 def retrieve_text(state: RAGState) -> dict:
-    results = search(state["query"], k_text=5, mode="text_only")
+    results = search(
+        state["query"],
+        k_text=5,
+        mode="text_only",
+        library_id=state.get("library_id"),
+    )
     return {"text_results": results["text_results"]}
 
 
 def retrieve_images(state: RAGState) -> dict:
-    results = search(state["query"], k_images=3, mode="image")
+    results = search(
+        state["query"],
+        k_images=3,
+        mode="image",
+        library_id=state.get("library_id"),
+    )
     return {"image_results": results["image_results"]}
 
 
@@ -83,12 +95,22 @@ def build_context(state: RAGState) -> dict:
     return {"context": "\n\n".join(parts), "citations": citations}
 
 
-def generate_answer(state: RAGState) -> dict:
+def generate_answer(state: RAGState, config: RunnableConfig | None = None) -> dict:
     provider = state.get("provider", "openai")
     model = state.get("model", "gpt-4o")
     mode = state.get("retrieval_mode", "text_only")
+    runtime_config = (config or {}).get("configurable", {})
+    thread_id = str(runtime_config.get("thread_id", ""))
+    credentials = get_runtime_credentials(thread_id)
+    api_key = credentials.api_key if credentials else None
+    temperature = credentials.temperature if credentials else 0.3
 
-    llm = create_llm(provider=provider, model=model)
+    llm = create_llm(
+        provider=provider,
+        model=model,
+        temperature=temperature,
+        api_key=api_key,
+    )
 
     prompt_template = MULTIMODAL_RAG_PROMPT if mode == "multimodal" else TEXT_RAG_PROMPT
     text_context = prompt_template.format(

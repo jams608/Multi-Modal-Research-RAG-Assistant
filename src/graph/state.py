@@ -8,6 +8,7 @@ class RAGState(TypedDict):
     query: str
     messages: Annotated[Sequence[BaseMessage], operator.add]
     retrieval_mode: str
+    library_id: str
     text_results: list[dict]
     image_results: list[dict]
     context: str

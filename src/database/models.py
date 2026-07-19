@@ -5,14 +5,36 @@ from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ForeignKe
 from sqlalchemy.orm import DeclarativeBase, relationship
 
 
+DEFAULT_LIBRARY_ID = "default-library"
+DEFAULT_LIBRARY_NAME = "Default Library"
+
+
 class Base(DeclarativeBase):
     pass
+
+
+class Library(Base):
+    __tablename__ = "libraries"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name = Column(String(200), unique=True, nullable=False)
+    created_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
+
+    papers = relationship("Paper", back_populates="library")
+    conversations = relationship("Conversation", back_populates="library")
 
 
 class Paper(Base):
     __tablename__ = "papers"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    library_id = Column(
+        String(36),
+        ForeignKey("libraries.id"),
+        nullable=True,
+        default=DEFAULT_LIBRARY_ID,
+        index=True,
+    )
     arxiv_id = Column(String(30), unique=True, nullable=False, index=True)
     title = Column(Text, nullable=False)
     authors = Column(JSON, nullable=False)
@@ -28,6 +50,7 @@ class Paper(Base):
     added_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     last_accessed = Column(DateTime, default=lambda: datetime.now(timezone.utc))
 
+    library = relationship("Library", back_populates="papers")
     chunks = relationship("Chunk", back_populates="paper", cascade="all, delete-orphan")
     images = relationship("ImageRecord", back_populates="paper", cascade="all, delete-orphan")
 
@@ -77,11 +100,19 @@ class Conversation(Base):
     __tablename__ = "conversations"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    library_id = Column(
+        String(36),
+        ForeignKey("libraries.id"),
+        nullable=True,
+        default=DEFAULT_LIBRARY_ID,
+        index=True,
+    )
     title = Column(String(300), default="New Conversation")
     created_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     llm_provider = Column(String(20), nullable=False)
     llm_model = Column(String(50), nullable=False)
 
+    library = relationship("Library", back_populates="conversations")
     messages = relationship(
         "Message",
         back_populates="conversation",
