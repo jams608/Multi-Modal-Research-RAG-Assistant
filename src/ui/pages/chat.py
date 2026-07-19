@@ -24,6 +24,8 @@ from src.ui.components.settings_panel import render_settings_panel
 
 init_db()
 st.title("Research Chat")
+if reranker_warning := st.session_state.pop("reranker_warning", None):
+    st.warning(reranker_warning)
 
 # Ephemeral LLM settings (API key and model are never stored in the database).
 settings = render_settings_panel()
@@ -199,22 +201,27 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
     thread_id = current_conversation_id
     set_runtime_credentials(thread_id, settings["api_key"], settings["temperature"])
     try:
-        result = graph.invoke(
-            {
-                "query": prompt,
-                "messages": [HumanMessage(content=prompt)],
-                "provider": settings["provider"],
-                "model": settings["model"],
-                "retrieval_mode": settings["retrieval_mode"],
-                "library_id": selected_library_id,
-            },
-            config={"configurable": {"thread_id": thread_id}},
-        )
+        with st.spinner("Retrieving papers and reranking candidate passages..."):
+            result = graph.invoke(
+                {
+                    "query": prompt,
+                    "messages": [HumanMessage(content=prompt)],
+                    "provider": settings["provider"],
+                    "model": settings["model"],
+                    "retrieval_mode": settings["retrieval_mode"],
+                    "library_id": selected_library_id,
+                    "use_reranker": settings["use_reranker"],
+                    "reranker_candidate_k": settings["reranker_candidate_k"],
+                },
+                config={"configurable": {"thread_id": thread_id}},
+            )
     finally:
         clear_runtime_credentials(thread_id)
 
     answer = result.get("answer", "Sorry, I could not generate an answer.")
     citations = result.get("citations", [])
+    if result.get("reranker_error"):
+        st.session_state["reranker_warning"] = result["reranker_error"]
 
     session = get_session()
     try:

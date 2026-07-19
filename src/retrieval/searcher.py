@@ -1,3 +1,5 @@
+import logging
+
 from src.database.connection import get_session
 from src.database.repository import (
     get_chunk_by_embedding_id,
@@ -5,7 +7,10 @@ from src.database.repository import (
     get_paper_ids_by_library,
 )
 from src.embeddings.text_embedder import embed_query
+from src.retrieval.reranker import rerank
 from src.retrieval.vector_store import query_texts, query_figure_captions, query_images
+
+logger = logging.getLogger(__name__)
 
 # Weight for caption text similarity vs. CLIP visual similarity
 _HYBRID_ALPHA = 0.5
@@ -17,16 +22,52 @@ def search(
     k_images: int = 3,
     mode: str = "text_only",
     library_id: str | None = None,
+    use_reranker: bool = True,
+    reranker_candidate_k: int = 30,
 ) -> dict:
     where = _library_filter(library_id)
     if library_id and where is None:
-        return {"text_results": [], "image_results": []}
+        return {
+            "text_results": [],
+            "image_results": [],
+            "reranker_applied": False,
+            "reranker_error": "",
+            "retrieved_candidates": 0,
+        }
 
-    text_results = _search_text(query, k=k_text, where=where)
+    text_results = []
+    reranker_applied = False
+    reranker_error = ""
+    retrieved_candidates = 0
+
+    if mode in ("text_only", "multimodal"):
+        candidate_k = max(k_text, reranker_candidate_k) if use_reranker else k_text
+        candidates = _search_text(query, k=candidate_k, where=where)
+        retrieved_candidates = len(candidates)
+        if use_reranker and len(candidates) > 1:
+            try:
+                text_results = rerank(query, candidates, top_k=k_text)
+                reranker_applied = True
+            except Exception:
+                logger.exception("Reranker failed; falling back to vector ranking.")
+                text_results = candidates[:k_text]
+                reranker_error = (
+                    "Reranker could not be loaded or executed. "
+                    "Vector similarity ranking was used instead."
+                )
+        else:
+            text_results = candidates[:k_text]
+
     image_results = []
     if mode in ("multimodal", "image"):
         image_results = _search_images(query, k=k_images, where=where)
-    return {"text_results": text_results, "image_results": image_results}
+    return {
+        "text_results": text_results,
+        "image_results": image_results,
+        "reranker_applied": reranker_applied,
+        "reranker_error": reranker_error,
+        "retrieved_candidates": retrieved_candidates,
+    }
 
 
 def _library_filter(library_id: str | None) -> dict | None:

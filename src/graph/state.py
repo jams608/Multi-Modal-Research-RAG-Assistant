@@ -9,6 +9,11 @@ class RAGState(TypedDict):
     messages: Annotated[Sequence[BaseMessage], operator.add]
     retrieval_mode: str
     library_id: str
+    use_reranker: bool
+    reranker_candidate_k: int
+    reranker_applied: bool
+    reranker_error: str
+    retrieved_candidates: int
     text_results: list[dict]
     image_results: list[dict]
     context: str

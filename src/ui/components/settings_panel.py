@@ -12,6 +12,8 @@ _SESSION_SETTING_PREFIXES = (
     "settings_api_key_",
     "settings_mode",
     "settings_temperature",
+    "settings_use_reranker",
+    "settings_reranker_candidates",
 )
 
 
@@ -88,10 +90,36 @@ def render_settings_panel() -> dict:
             _clear_session_settings()
             st.rerun()
 
+    with st.sidebar.expander("Retrieval Settings", expanded=True):
+        use_reranker = st.checkbox(
+            "Use Reranker",
+            value=True,
+            key="settings_use_reranker",
+            help=(
+                "Retrieve a larger candidate set with BGE-M3, then use a "
+                "CrossEncoder to select the most relevant passages."
+            ),
+        )
+        reranker_candidate_k = st.slider(
+            "Candidates before reranking",
+            min_value=5,
+            max_value=50,
+            value=30,
+            step=5,
+            disabled=not use_reranker,
+            key="settings_reranker_candidates",
+        )
+        st.caption(
+            "Default flow: vector retrieval Top 30 → Reranker Top 5. "
+            "The first use may need to download and load the reranker model."
+        )
+
     return {
         "provider": provider,
         "model": model,
         "api_key": api_key,
         "retrieval_mode": "multimodal" if retrieval_mode == "Multimodal" else "text_only",
         "temperature": temperature,
+        "use_reranker": use_reranker,
+        "reranker_candidate_k": reranker_candidate_k,
     }

@@ -14,6 +14,13 @@ def render_message(role: str, content: str, citations: list[dict] | None = None)
                         f"**{c.get('ref', f'[{i+1}]')}** {c.get('paper_title', '')}  \n"
                         f"Page {c.get('page_number', 'N/A')}"
                     )
+                    score_parts = []
+                    if c.get("vector_score") is not None:
+                        score_parts.append(f"Vector: {c['vector_score']:.3f}")
+                    if c.get("rerank_score") is not None:
+                        score_parts.append(f"Reranker: {c['rerank_score']:.3f}")
+                    if score_parts:
+                        st.caption(" | ".join(score_parts))
                     if "image_path" in c:
                         st.image(c["image_path"], caption=c.get("content_snippet", ""), width=400)
                     elif c.get("content_snippet"):

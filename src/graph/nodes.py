@@ -39,8 +39,15 @@ def retrieve_text(state: RAGState) -> dict:
         k_text=5,
         mode="text_only",
         library_id=state.get("library_id"),
+        use_reranker=state.get("use_reranker", True),
+        reranker_candidate_k=state.get("reranker_candidate_k", 30),
     )
-    return {"text_results": results["text_results"]}
+    return {
+        "text_results": results["text_results"],
+        "reranker_applied": results["reranker_applied"],
+        "reranker_error": results["reranker_error"],
+        "retrieved_candidates": results["retrieved_candidates"],
+    }
 
 
 def retrieve_images(state: RAGState) -> dict:
@@ -73,6 +80,8 @@ def build_context(state: RAGState) -> dict:
             "paper_title": tr["paper_title"],
             "content_snippet": tr["content"][:200],
             "page_number": tr.get("page_number"),
+            "vector_score": tr.get("score"),
+            "rerank_score": tr.get("rerank_score"),
         })
 
     if mode == "multimodal" and image_results:

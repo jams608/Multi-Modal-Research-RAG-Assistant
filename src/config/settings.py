@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     bge_model_local_path: str = "./models/bge-m3/BAAI/bge-m3"
     clip_model_name: str = "openai/clip-vit-base-patch32"
+    reranker_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

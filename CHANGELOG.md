@@ -6,6 +6,10 @@
 
 ### Added
 
+- 接入两阶段文本检索：BGE-M3/Chroma 召回候选后，由 CrossEncoder Reranker 重排到最终 Top K。
+- 在 Chat 侧栏增加 Reranker 开关和候选数量设置，并在引用中展示向量分数与重排分数。
+- 增加 Reranker 加载或执行失败时的向量排序降级机制及 UI 提示。
+- 增加 Reranker 调用、关闭、失败降级和图片模式隔离的自动化测试。
 - 在 Streamlit UI 中增加会话级 API Key 输入、预设模型选择和自定义模型 ID。
 - 增加“Clear session credentials”按钮，可主动清除当前 UI 会话中的凭据和模型偏好。
 - 增加本地 PDF 批量上传入口，与 arXiv 论文共用同一套解析、切块、向量化和入库流程。
@@ -34,6 +38,7 @@
 
 ### Fixed
 
+- Fixed fresh-clone PDF ingestion failing when the optional local BGE-M3 directory is absent; the embedder now reuses the Hugging Face cache or downloads the configured model.
 - 修复 UI Temperature 滑块此前未接入模型调用的问题。
 - 防止新摄入流程对同一论文重复创建文本块和向量记录。
 - 修复聊天页在数据库提交后访问已过期 Library ORM 对象导致的 `DetachedInstanceError`。
