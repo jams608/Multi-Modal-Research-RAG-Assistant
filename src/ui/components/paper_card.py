@@ -27,46 +27,29 @@ def render_paper_card(paper: dict, show_ingest: bool = True) -> None:
 
 
 def _ingest_paper(paper: dict) -> None:
-    from src.database.connection import get_session, init_db
     from src.ingestion.arxiv_client import download_pdf
-    from src.ingestion.pdf_parser import extract_text, extract_figures
-    from src.ingestion.chunker import chunk_text
     from src.ingestion.semantic_scholar import enrich_paper
-    from src.database.repository import add_paper
-    from src.embeddings.embed_pipeline import process_paper_text, process_paper_images
+    from src.ingestion.pipeline import ingest_pdf_document
     from src.utils.hashing import generate_id
 
-    init_db()
-    session = get_session()
     try:
-        with st.spinner(f"Downloading {paper['arxiv_id']}..."):
-            pdf_path = download_pdf(paper["arxiv_id"], paper["pdf_url"])
-        paper["pdf_path"] = pdf_path
+        paper_data = dict(paper)
+        with st.spinner(f"Downloading {paper_data['arxiv_id']}..."):
+            pdf_path = download_pdf(paper_data["arxiv_id"], paper_data["pdf_url"])
 
         with st.spinner("Enriching metadata..."):
-            enrich = enrich_paper(paper["arxiv_id"])
-            paper.update(enrich)
+            paper_data.update(enrich_paper(paper_data["arxiv_id"]))
 
-        paper["id"] = generate_id(paper["arxiv_id"])
-        db_paper = add_paper(session, paper)
+        paper_data["id"] = generate_id(paper_data["arxiv_id"])
+        with st.spinner("Extracting and indexing the PDF..."):
+            result = ingest_pdf_document(paper_data, pdf_path, include_images=True)
 
-        with st.spinner("Extracting text..."):
-            page_chunks = extract_text(pdf_path)
-        chunks = chunk_text(page_chunks, paper_id=db_paper.id)
-        with st.spinner(f"Embedding {len(chunks)} text chunks..."):
-            process_paper_text(db_paper.id, chunks, store_vectors=True)
-
-        with st.spinner("Extracting figures..."):
-            images = extract_figures(pdf_path)
-            for img in images:
-                img["paper_id"] = db_paper.id
-        if images:
-            with st.spinner(f"Embedding {len(images)} figures..."):
-                process_paper_images(db_paper.id, images, store_vectors=True)
-
-        st.success(f"Ingested: {paper['title']} ({len(chunks)} chunks, {len(images)} figures)")
+        st.success(
+            f"Ingested: {result.title} "
+            f"({result.chunk_count} chunks, {result.image_count} figures)"
+        )
+        if result.audit_path:
+            st.caption(f"Parser audit: {result.audit_path}")
         st.rerun()
     except Exception as e:
         st.error(f"Ingestion failed: {e}")
-    finally:
-        session.close()

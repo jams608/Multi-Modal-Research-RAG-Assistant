@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     sqlite_db_path: str = "./research_rag.db"
     pdf_storage_dir: str = "./storage/papers"
     image_storage_dir: str = "./storage/images"
+    parser_audit_dir: str = "./storage/parser_audit"
 
     # Embedding Models
     embedding_model: str = "BAAI/bge-m3"
