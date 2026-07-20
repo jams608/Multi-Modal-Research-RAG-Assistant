@@ -1,23 +1,84 @@
+from __future__ import annotations
+
+import logging
 import re
 from pathlib import Path
 
 import fitz
 
 from src.config.settings import settings
+from src.ingestion.text_cleaner import clean_extracted_text
+
+
+logger = logging.getLogger(__name__)
 
 
 def extract_text(pdf_path: str) -> list[dict]:
-    doc = fitz.open(pdf_path)
-    page_chunks = []
-    for page_num, page in enumerate(doc):
-        text = page.get_text("text")
-        if text.strip():
-            page_chunks.append({
-                "page": page_num + 1,
-                "text": text.strip(),
-                "metadata": {"page": page_num + 1},
-            })
-    doc.close()
+    """Extract layout-aware page text, with raw PyMuPDF as a safe fallback."""
+    try:
+        pages = _extract_layout_aware(pdf_path)
+        if any(page["text"].strip() for page in pages):
+            return pages
+        raise ValueError("layout-aware parser returned no searchable text")
+    except Exception as exc:
+        logger.warning(
+            "PyMuPDF4LLM parsing failed for %s; using raw PyMuPDF fallback: %s",
+            pdf_path,
+            exc,
+        )
+        return _extract_with_pymupdf(pdf_path, fallback_reason=str(exc))
+
+
+def _extract_layout_aware(pdf_path: str) -> list[dict]:
+    import pymupdf4llm
+
+    parsed_pages = pymupdf4llm.to_markdown(
+        pdf_path,
+        page_chunks=True,
+        header=False,
+        footer=False,
+        write_images=False,
+        show_progress=False,
+    )
+    results: list[dict] = []
+    for index, page_data in enumerate(parsed_pages):
+        raw_text = page_data.get("text", "")
+        cleaned_text, quality = clean_extracted_text(raw_text)
+        metadata = page_data.get("metadata", {})
+        page_number = int(metadata.get("page_number") or index + 1)
+        results.append({
+            "page": page_number,
+            "text": cleaned_text,
+            "raw_text": raw_text,
+            "parser": "pymupdf4llm",
+            "metadata": {
+                "page": page_number,
+                "toc_items": page_data.get("toc_items", []),
+            },
+            "quality": quality,
+        })
+    return results
+
+
+def _extract_with_pymupdf(pdf_path: str, fallback_reason: str = "") -> list[dict]:
+    page_chunks: list[dict] = []
+    with fitz.open(pdf_path) as doc:
+        for page_num, page in enumerate(doc):
+            raw_text = page.get_text("text", sort=True)
+            cleaned_text, quality = clean_extracted_text(raw_text)
+            if fallback_reason:
+                quality["warnings"].append(
+                    f"layout-aware parser failed; raw PyMuPDF fallback used: {fallback_reason}"
+                )
+            if cleaned_text:
+                page_chunks.append({
+                    "page": page_num + 1,
+                    "text": cleaned_text,
+                    "raw_text": raw_text,
+                    "parser": "pymupdf-fallback",
+                    "metadata": {"page": page_num + 1},
+                    "quality": quality,
+                })
     return page_chunks
 
 

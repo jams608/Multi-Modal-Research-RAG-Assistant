@@ -114,5 +114,7 @@ with local_tab:
                     f"{result.title}: {result.chunk_count} text chunks, "
                     f"{result.image_count} figures"
                 )
+                if result.audit_path:
+                    st.caption(f"Parser audit: {result.audit_path}")
             except Exception as exc:
                 st.error(f"{uploaded_file.name}: {exc}")

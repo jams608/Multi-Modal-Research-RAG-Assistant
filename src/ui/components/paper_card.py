@@ -55,6 +55,8 @@ def _ingest_paper(paper: dict, library_id: str | None = None) -> None:
             f"Ingested: {result.title} "
             f"({result.chunk_count} chunks, {result.image_count} figures)"
         )
+        if result.audit_path:
+            st.caption(f"Parser audit: {result.audit_path}")
         st.rerun()
     except Exception as e:
         st.error(f"Ingestion failed: {e}")

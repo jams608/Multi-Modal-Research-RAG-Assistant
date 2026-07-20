@@ -19,6 +19,8 @@
 - 在 Library 页面增加论文库筛选、索引状态显示和“Rebuild index”操作。
 - 增加旧数据库的自动迁移逻辑，将既有论文和聊天归入 `Default Library`。
 - 为本地上传 PDF 增加格式校验、元数据读取、稳定 ID 和按论文库存储目录。
+- 增加本地解析审计输出，包括原始页面、清洗页面、最终 chunks、JSON 数据和质量报告。
+- 增加布局解析、字符清洗、结构化切块、回退机制和审计文件的自动化测试。
 
 ### Changed
 
@@ -28,6 +30,8 @@
 - 新建聊天不再把真实 LLM Provider 和模型名称写入 SQLite，仅保存会话占位值。
 - Temperature 设置现在会真实传递给 LLM 工厂。
 - `.gitignore` 增加本地 PDF 和运行日志保护。
+- PDF 文本摄取改用 PyMuPDF4LLM 布局感知解析，恢复双栏阅读顺序并关闭页眉页脚。
+- 文本切块改为基于 Markdown 章节、完整段落和 BGE tokenizer 的 token 感知组块，重叠仅保留完整语义单元。
 
 ### Security
 
@@ -38,6 +42,9 @@
 
 ### Fixed
 
+- 修复 PDF 连字、软连字符、控制字符和 Unicode replacement character 对检索文本的污染。
+- 过滤首页 Citation、Academic Editor、收稿日期、版权声明等出版商侧栏信息。
+- 修复 Abstract、Introduction、Methods、Results、Discussion 和 Conclusion 等章节无法可靠进入 chunk 元数据的问题。
 - Fixed fresh-clone PDF ingestion failing when the optional local BGE-M3 directory is absent; the embedder now reuses the Hugging Face cache or downloads the configured model.
 - 修复 UI Temperature 滑块此前未接入模型调用的问题。
 - 防止新摄入流程对同一论文重复创建文本块和向量记录。
