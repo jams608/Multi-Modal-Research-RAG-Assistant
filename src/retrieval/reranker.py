@@ -1,12 +1,15 @@
+from pathlib import Path
+
 from sentence_transformers import CrossEncoder
 
 _reranker: CrossEncoder | None = None
+_MODEL_PATH = Path(__file__).resolve().parents[2] / "models" / "bge-reranker-v2-m3"
 
 
 def _get_reranker() -> CrossEncoder:
     global _reranker
     if _reranker is None:
-        _reranker = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+        _reranker = CrossEncoder(str(_MODEL_PATH))
     return _reranker
 
 

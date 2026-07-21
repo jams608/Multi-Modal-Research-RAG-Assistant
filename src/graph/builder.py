@@ -5,6 +5,7 @@ from src.graph.state import RAGState
 from src.graph.nodes import (
     classify_query,
     retrieve_text,
+    rerank_text,
     retrieve_images,
     build_context,
     generate_answer,
@@ -17,6 +18,7 @@ def build_graph() -> StateGraph:
 
     builder.add_node("classify_query", classify_query)
     builder.add_node("retrieve_text", retrieve_text)
+    builder.add_node("rerank_text", rerank_text)
     builder.add_node("retrieve_images", retrieve_images)
     builder.add_node("build_context", build_context)
     builder.add_node("generate_answer", generate_answer)
@@ -24,6 +26,7 @@ def build_graph() -> StateGraph:
 
     builder.add_edge(START, "classify_query")
     builder.add_edge("classify_query", "retrieve_text")
+    builder.add_edge("retrieve_text", "rerank_text")
 
     def route_after_classify(state: RAGState) -> str:
         if state.get("retrieval_mode") == "multimodal":
@@ -31,7 +34,7 @@ def build_graph() -> StateGraph:
         return "build_context"
 
     builder.add_conditional_edges(
-        "retrieve_text",
+        "rerank_text",
         route_after_classify,
         {"retrieve_images": "retrieve_images", "build_context": "build_context"},
     )

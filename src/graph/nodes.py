@@ -6,6 +6,7 @@ from PIL import Image
 from langchain_core.messages import HumanMessage, AIMessage
 
 from src.graph.state import RAGState
+from src.retrieval.reranker import rerank
 from src.retrieval.searcher import search
 from src.generation.llm_factory import create_llm, supports_vision
 from src.generation.prompts import TEXT_RAG_PROMPT, MULTIMODAL_RAG_PROMPT
@@ -32,8 +33,12 @@ def classify_query(state: RAGState) -> dict:
 
 
 def retrieve_text(state: RAGState) -> dict:
-    results = search(state["query"], k_text=5, mode="text_only")
+    results = search(state["query"], k_text=10, mode="text_only")
     return {"text_results": results["text_results"]}
+
+
+def rerank_text(state: RAGState) -> dict:
+    return {"text_results": rerank(state["query"], state.get("text_results", []), top_k=5)}
 
 
 def retrieve_images(state: RAGState) -> dict:

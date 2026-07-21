@@ -7,7 +7,9 @@ from src.retrieval.vector_store import query_texts, query_figure_captions, query
 _HYBRID_ALPHA = 0.5
 
 
-def search(query: str, k_text: int = 5, k_images: int = 3, mode: str = "text_only") -> dict:
+def search(
+    query: str, k_text: int = 10, k_images: int = 3, mode: str = "text_only"
+) -> dict:
     text_results = _search_text(query, k=k_text)
     image_results = []
     if mode in ("multimodal", "image"):
@@ -15,7 +17,7 @@ def search(query: str, k_text: int = 5, k_images: int = 3, mode: str = "text_onl
     return {"text_results": text_results, "image_results": image_results}
 
 
-def _search_text(query: str, k: int = 5) -> list[dict]:
+def _search_text(query: str, k: int = 10) -> list[dict]:
     vec = embed_query(query)
     raw = query_texts(vec, k=k)
 
@@ -30,16 +32,24 @@ def _search_text(query: str, k: int = 5) -> list[dict]:
         for i, embedding_id in enumerate(ids):
             chunk = get_chunk_by_embedding_id(session, embedding_id)
             paper = get_paper_by_id(session, chunk.paper_id) if chunk else None
-            results.append({
-                "embedding_id": embedding_id,
-                "content": documents[i] if i < len(documents) else "",
-                "score": 1.0 - distances[i] if i < len(distances) else 0.0,
-                "paper_id": metadatas[i].get("paper_id", "") if i < len(metadatas) else "",
-                "paper_title": paper.title if paper else "",
-                "section_title": metadatas[i].get("section_title", "") if i < len(metadatas) else "",
-                "chunk_index": metadatas[i].get("chunk_index", 0) if i < len(metadatas) else 0,
-                "page_number": chunk.page_start if chunk else None,
-            })
+            results.append(
+                {
+                    "embedding_id": embedding_id,
+                    "content": documents[i] if i < len(documents) else "",
+                    "score": 1.0 - distances[i] if i < len(distances) else 0.0,
+                    "paper_id": metadatas[i].get("paper_id", "")
+                    if i < len(metadatas)
+                    else "",
+                    "paper_title": paper.title if paper else "",
+                    "section_title": metadatas[i].get("section_title", "")
+                    if i < len(metadatas)
+                    else "",
+                    "chunk_index": metadatas[i].get("chunk_index", 0)
+                    if i < len(metadatas)
+                    else 0,
+                    "page_number": chunk.page_start if chunk else None,
+                }
+            )
     finally:
         session.close()
     return results
@@ -53,6 +63,7 @@ def _search_images(query: str, k: int = 3) -> list[dict]:
 
     # CLIP visual search
     from src.embeddings.image_embedder import embed_query as clip_embed_query
+
     clip_vec = clip_embed_query(query)
     image_raw = query_images(clip_vec, k=10)
 
