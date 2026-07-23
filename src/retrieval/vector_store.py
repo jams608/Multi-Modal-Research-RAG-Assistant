@@ -4,6 +4,7 @@ import chromadb
 from chromadb.config import Settings as ChromaSettings
 
 from src.config.settings import settings
+from src.retrieval.bm25_store import BM25Store
 
 _client = None
 
@@ -105,3 +106,4 @@ def delete_by_paper_id(paper_id: str) -> None:
     tc.delete(where={"paper_id": paper_id})
     ic.delete(where={"paper_id": paper_id})
     fc.delete(where={"paper_id": paper_id})
+    BM25Store(settings.bm25_index_path).delete_paper(paper_id)

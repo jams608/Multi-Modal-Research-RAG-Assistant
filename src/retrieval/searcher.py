@@ -1,6 +1,8 @@
 from src.database.connection import get_session
 from src.database.repository import get_chunk_by_embedding_id, get_paper_by_id
 from src.embeddings.text_embedder import embed_query
+from src.config.settings import settings
+from src.retrieval.bm25_store import BM25Store
 from src.retrieval.vector_store import query_texts, query_figure_captions, query_images
 
 # Weight for caption text similarity vs. CLIP visual similarity
@@ -20,39 +22,69 @@ def search(
 def _search_text(query: str, k: int = 10) -> list[dict]:
     vec = embed_query(query)
     raw = query_texts(vec, k=k)
+    ids = raw.get("ids", [[]])[0]
+    distances = raw.get("distances", [[]])[0]
+    vector_scores = {
+        embedding_id: 1.0 - distances[index]
+        for index, embedding_id in enumerate(ids)
+        if index < len(distances)
+    }
+    bm25_scores = {
+        item["chunk_id"]: item["score"]
+        for item in BM25Store(settings.bm25_index_path).search(query, k=k)
+    }
+    candidates = _fuse_text_candidates(vector_scores, bm25_scores, k=k)
 
     results = []
     session = get_session()
     try:
-        ids = raw.get("ids", [[]])[0]
-        distances = raw.get("distances", [[]])[0]
-        metadatas = raw.get("metadatas", [[]])[0]
-        documents = raw.get("documents", [[]])[0]
-
-        for i, embedding_id in enumerate(ids):
+        for candidate in candidates:
+            embedding_id = candidate["chunk_id"]
             chunk = get_chunk_by_embedding_id(session, embedding_id)
             paper = get_paper_by_id(session, chunk.paper_id) if chunk else None
+            if not chunk:
+                continue
             results.append(
                 {
                     "embedding_id": embedding_id,
-                    "content": documents[i] if i < len(documents) else "",
-                    "score": 1.0 - distances[i] if i < len(distances) else 0.0,
-                    "paper_id": metadatas[i].get("paper_id", "")
-                    if i < len(metadatas)
-                    else "",
+                    "content": chunk.content,
+                    "score": candidate["score"],
+                    "paper_id": chunk.paper_id,
                     "paper_title": paper.title if paper else "",
-                    "section_title": metadatas[i].get("section_title", "")
-                    if i < len(metadatas)
-                    else "",
-                    "chunk_index": metadatas[i].get("chunk_index", 0)
-                    if i < len(metadatas)
-                    else 0,
-                    "page_number": chunk.page_start if chunk else None,
+                    "section_title": chunk.section_title or "",
+                    "chunk_index": chunk.chunk_index,
+                    "page_number": chunk.page_start,
                 }
             )
     finally:
         session.close()
     return results
+
+
+def _normalize_scores(scores: dict[str, float]) -> dict[str, float]:
+    if not scores:
+        return {}
+    low = min(scores.values())
+    high = max(scores.values())
+    if low == high:
+        return {chunk_id: 1.0 for chunk_id in scores}
+    return {
+        chunk_id: (score - low) / (high - low)
+        for chunk_id, score in scores.items()
+    }
+
+
+def _fuse_text_candidates(
+    vector_scores: dict[str, float], bm25_scores: dict[str, float], k: int
+) -> list[dict]:
+    normalized_vector = _normalize_scores(vector_scores)
+    normalized_bm25 = _normalize_scores(bm25_scores)
+    candidates = []
+    for chunk_id in normalized_vector.keys() | normalized_bm25.keys():
+        score = 0.8 * normalized_vector.get(chunk_id, 0.0)
+        score += 0.2 * normalized_bm25.get(chunk_id, 0.0)
+        candidates.append({"chunk_id": chunk_id, "score": score})
+    return sorted(candidates, key=lambda item: (-item["score"], item["chunk_id"]))[:k]
 
 
 def _search_images(query: str, k: int = 3) -> list[dict]:

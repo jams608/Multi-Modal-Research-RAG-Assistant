@@ -13,6 +13,7 @@ research_rag.db
 *.sqlite
 *.sqlite3
 tmp_chroma_test/
+docs/superpowers/
 
 # Local AI tool configuration
 .agents/

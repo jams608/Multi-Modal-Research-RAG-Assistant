@@ -5,6 +5,7 @@ from src.config.settings import settings
 from src.database.connection import get_session
 from src.database.repository import add_chunks_bulk, add_images_bulk
 from src.embeddings.text_embedder import embed_texts
+from src.retrieval.bm25_store import BM25Store
 from src.retrieval.vector_store import add_texts, add_figure_captions, add_images
 
 
@@ -29,6 +30,16 @@ def process_paper_text(
             for c in chunks:
                 c.embedding_id = c.id
             session.commit()
+            BM25Store(settings.bm25_index_path).upsert(
+                [
+                    {
+                        "chunk_id": chunk.id,
+                        "paper_id": chunk.paper_id,
+                        "content": chunk.content,
+                    }
+                    for chunk in chunks
+                ]
+            )
     finally:
         session.close()
 

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
 
     # Storage Paths
     chroma_persist_dir: str = "./data/chroma"
+    bm25_index_path: str = "./data/bm25/text_index.json"
     sqlite_db_path: str = "./research_rag.db"
     pdf_storage_dir: str = "./storage/papers"
     image_storage_dir: str = "./storage/images"
