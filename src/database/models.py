@@ -81,6 +81,8 @@ class Conversation(Base):
     created_date = Column(DateTime, default=lambda: datetime.now(timezone.utc))
     llm_provider = Column(String(20), nullable=False)
     llm_model = Column(String(50), nullable=False)
+    memory_summary = Column(Text, nullable=True)
+    memory_summary_through_message_id = Column(Integer, nullable=True)
 
     messages = relationship(
         "Message",

@@ -136,6 +136,29 @@ def get_conversation_messages(session: Session, conv_id: str) -> list[Message]:
     )
 
 
+def get_recent_conversation_messages(
+    session: Session, conv_id: str, limit: int = 8
+) -> list[Message]:
+    rows = (
+        session.query(Message)
+        .filter_by(conversation_id=conv_id)
+        .order_by(desc(Message.id))
+        .limit(limit)
+        .all()
+    )
+    return list(reversed(rows))
+
+
+def update_conversation_memory(
+    session: Session, conv_id: str, summary: str, through_message_id: int
+) -> None:
+    conversation = get_conversation(session, conv_id)
+    if conversation is not None:
+        conversation.memory_summary = summary
+        conversation.memory_summary_through_message_id = through_message_id
+        session.commit()
+
+
 def get_chunk_by_embedding_id(session: Session, embedding_id: str) -> Chunk | None:
     return session.query(Chunk).filter_by(embedding_id=embedding_id).first()
 
