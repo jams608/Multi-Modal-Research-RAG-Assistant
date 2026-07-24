@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from src.database.models import Message
 from src.database.repository import (
     get_conversation,
+    get_recent_conversation_messages,
     update_conversation_memory_if_current,
 )
 from src.generation.llm_factory import create_llm
@@ -26,6 +27,17 @@ def build_conversation_context(summary: str | None, messages: list[Message]) -> 
         )
         parts.append(f"Recent conversation:\n{formatted_messages}")
     return "\n\n".join(parts)
+
+
+def prepare_conversation_context(session: Session, conv_id: str) -> str:
+    """Load the persisted summary and recent messages for one conversation."""
+    conversation = get_conversation(session, conv_id)
+    if conversation is None:
+        return ""
+    return build_conversation_context(
+        conversation.memory_summary,
+        get_recent_conversation_messages(session, conv_id),
+    )
 
 
 def eligible_messages_for_summary(

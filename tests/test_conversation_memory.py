@@ -158,6 +158,18 @@ def test_context_includes_summary_and_role_labeled_messages(session, conversatio
     assert "Assistant: Answer 1" in context
 
 
+def test_prepare_context_reads_saved_summary_and_recent_messages(session, conversation):
+    update_conversation_memory(session, conversation.id, "Earlier discussion", 2)
+    add_complete_turns(session, conversation.id, 5)
+
+    context = memory.prepare_conversation_context(session, conversation.id)
+
+    assert "Earlier conversation summary:\nEarlier discussion" in context
+    assert "User: Question 1" not in context
+    assert "User: Question 2" in context
+    assert "Assistant: Answer 5" in context
+
+
 def test_summary_requires_two_complete_turns_outside_window(session, conversation):
     five_turns = add_complete_turns(session, conversation.id, 5)
 

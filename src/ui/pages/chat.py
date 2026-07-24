@@ -12,6 +12,10 @@ from src.database.repository import (
     add_message,
 )
 from src.graph.builder import get_graph
+from src.memory.conversation_memory import (
+    prepare_conversation_context,
+    update_memory_if_eligible,
+)
 from src.ui.components.settings_panel import render_settings_panel
 from src.ui.components.chat_renderer import render_message
 
@@ -97,6 +101,15 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
     st.session_state["messages"].append({"role": "user", "content": prompt, "citations": []})
     render_message("user", prompt)
 
+    # Read only completed prior turns before persisting the current prompt.
+    session = get_session()
+    try:
+        conversation_context = prepare_conversation_context(
+            session, st.session_state["current_conv_id"]
+        )
+    finally:
+        session.close()
+
     # Save user message
     session = get_session()
     try:
@@ -117,6 +130,7 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
             "provider": settings["provider"],
             "model": settings["model"],
             "retrieval_mode": settings["retrieval_mode"],
+            "conversation_context": conversation_context,
         },
         config={"configurable": {"thread_id": st.session_state["current_conv_id"]}},
     )
@@ -136,6 +150,21 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
         })
     finally:
         session.close()
+
+    # Summarization is best-effort and must not disrupt a successful response.
+    try:
+        session = get_session()
+        try:
+            update_memory_if_eligible(
+                session,
+                st.session_state["current_conv_id"],
+                settings["provider"],
+                settings["model"],
+            )
+        finally:
+            session.close()
+    except Exception:
+        pass
 
     st.session_state["messages"].append({
         "role": "assistant",
