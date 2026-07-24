@@ -227,6 +227,26 @@ def test_compare_and_set_memory_update_does_not_overwrite_newer_state(
     )
 
 
+def test_compare_and_set_memory_update_rejects_regressing_cursor(
+    session, conversation
+):
+    update_conversation_memory(session, conversation.id, "Current summary", 4)
+
+    assert not update_conversation_memory_if_current(
+        session,
+        conversation.id,
+        "Regressing summary",
+        2,
+        expected_through_message_id=4,
+    )
+
+    saved = get_conversation(session, conversation.id)
+    assert (saved.memory_summary, saved.memory_summary_through_message_id) == (
+        "Current summary",
+        4,
+    )
+
+
 class FailingLLM:
     def invoke(self, prompt):
         raise RuntimeError("summary service unavailable")

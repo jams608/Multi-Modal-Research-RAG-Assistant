@@ -172,9 +172,13 @@ def update_conversation_memory_if_current(
         if expected_through_message_id is None
         else Conversation.memory_summary_through_message_id == expected_through_message_id
     )
+    cursor_can_advance = (
+        Conversation.memory_summary_through_message_id.is_(None)
+        | (Conversation.memory_summary_through_message_id < through_message_id)
+    )
     result = session.execute(
         update(Conversation)
-        .where(Conversation.id == conv_id, expected_cursor)
+        .where(Conversation.id == conv_id, expected_cursor, cursor_can_advance)
         .values(
             memory_summary=summary,
             memory_summary_through_message_id=through_message_id,
