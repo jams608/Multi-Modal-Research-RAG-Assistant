@@ -1,7 +1,8 @@
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+from src.database import connection
 from src.database.models import Base
 from src.database.repository import (
     add_message,
@@ -51,3 +52,37 @@ def test_summary_state_is_persisted(session, conversation):
         "Earlier topic",
         12,
     )
+
+
+def test_init_db_migrates_memory_fields_for_existing_conversations(monkeypatch):
+    old_schema_engine = create_engine("sqlite:///:memory:")
+    with old_schema_engine.begin() as db_connection:
+        db_connection.execute(
+            text(
+                """
+                CREATE TABLE conversations (
+                    id VARCHAR(36) PRIMARY KEY,
+                    title VARCHAR(300),
+                    created_date DATETIME,
+                    llm_provider VARCHAR(20) NOT NULL,
+                    llm_model VARCHAR(50) NOT NULL
+                )
+                """
+            )
+        )
+
+    monkeypatch.setattr(connection, "engine", old_schema_engine)
+    connection.init_db()
+    connection.init_db()
+
+    session = sessionmaker(bind=old_schema_engine)()
+    try:
+        conversation = create_conversation(session, "Migrated", "openai", "gpt-4o")
+        update_conversation_memory(session, conversation.id, "Earlier topic", 12)
+        saved = get_conversation(session, conversation.id)
+        assert (saved.memory_summary, saved.memory_summary_through_message_id) == (
+            "Earlier topic",
+            12,
+        )
+    finally:
+        session.close()
