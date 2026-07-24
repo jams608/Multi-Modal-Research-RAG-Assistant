@@ -11,6 +11,7 @@ from src.database.repository import (
     get_recent_conversation_messages,
     update_conversation_memory,
 )
+from src.memory import conversation_memory as memory
 
 
 @pytest.fixture
@@ -118,3 +119,74 @@ def test_init_db_migrates_memory_fields_for_existing_conversations(monkeypatch):
         )
     finally:
         session.close()
+
+
+def add_complete_turns(session, conversation_id, count):
+    messages = []
+    for index in range(count):
+        messages.extend(
+            [
+                add_message(
+                    session,
+                    {
+                        "conversation_id": conversation_id,
+                        "role": "user",
+                        "content": f"Question {index + 1}",
+                    },
+                ),
+                add_message(
+                    session,
+                    {
+                        "conversation_id": conversation_id,
+                        "role": "assistant",
+                        "content": f"Answer {index + 1}",
+                    },
+                ),
+            ]
+        )
+    return messages
+
+
+def test_context_includes_summary_and_role_labeled_messages(session, conversation):
+    messages = add_complete_turns(session, conversation.id, 1)
+
+    context = memory.build_conversation_context("Discussed retrieval", messages)
+
+    assert "Earlier conversation summary:\nDiscussed retrieval" in context
+    assert "User: Question 1" in context
+    assert "Assistant: Answer 1" in context
+
+
+def test_summary_requires_two_complete_turns_outside_window(session, conversation):
+    five_turns = add_complete_turns(session, conversation.id, 5)
+
+    assert memory.eligible_messages_for_summary(five_turns, None) == []
+
+    sixth_turn = add_complete_turns(session, conversation.id, 1)
+    assert memory.eligible_messages_for_summary(five_turns + sixth_turn, None) == (
+        five_turns[:4]
+    )
+
+
+def test_summary_eligibility_excludes_cursor_covered_messages(session, conversation):
+    messages = add_complete_turns(session, conversation.id, 8)
+
+    eligible = memory.eligible_messages_for_summary(messages, messages[3].id)
+
+    assert eligible == messages[4:8]
+
+
+class FailingLLM:
+    def invoke(self, prompt):
+        raise RuntimeError("summary service unavailable")
+
+
+def test_summary_failure_keeps_cursor(monkeypatch, session, conversation):
+    add_complete_turns(session, conversation.id, 6)
+    monkeypatch.setattr(memory, "create_llm", lambda **_: FailingLLM())
+
+    assert memory.update_memory_if_eligible(session, conversation.id, "openai", "gpt-4o") is False
+
+    saved = get_conversation(session, conversation.id)
+    assert saved.memory_summary is None
+    assert saved.memory_summary_through_message_id is None
