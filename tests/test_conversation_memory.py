@@ -70,6 +70,21 @@ def test_init_db_migrates_memory_fields_for_existing_conversations(monkeypatch):
                 """
             )
         )
+        db_connection.execute(
+            text(
+                """
+                INSERT INTO conversations (id, title, created_date, llm_provider, llm_model)
+                VALUES (:id, :title, :created_date, :provider, :model)
+                """
+            ),
+            {
+                "id": "legacy-conversation",
+                "title": "Existing conversation",
+                "created_date": "2026-07-24 00:00:00",
+                "provider": "ollama",
+                "model": "qwen3",
+            },
+        )
 
     monkeypatch.setattr(connection, "engine", old_schema_engine)
     connection.init_db()
@@ -77,6 +92,23 @@ def test_init_db_migrates_memory_fields_for_existing_conversations(monkeypatch):
 
     session = sessionmaker(bind=old_schema_engine)()
     try:
+        legacy_conversation = get_conversation(session, "legacy-conversation")
+        assert (
+            legacy_conversation.id,
+            legacy_conversation.title,
+            legacy_conversation.llm_provider,
+            legacy_conversation.llm_model,
+            legacy_conversation.memory_summary,
+            legacy_conversation.memory_summary_through_message_id,
+        ) == (
+            "legacy-conversation",
+            "Existing conversation",
+            "ollama",
+            "qwen3",
+            None,
+            None,
+        )
+
         conversation = create_conversation(session, "Migrated", "openai", "gpt-4o")
         update_conversation_memory(session, conversation.id, "Earlier topic", 12)
         saved = get_conversation(session, conversation.id)
