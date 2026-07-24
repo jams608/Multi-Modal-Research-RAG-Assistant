@@ -10,6 +10,7 @@ from src.database.repository import (
     get_conversation,
     get_recent_conversation_messages,
     update_conversation_memory,
+    update_conversation_memory_if_current,
 )
 from src.memory import conversation_memory as memory
 
@@ -174,6 +175,56 @@ def test_summary_eligibility_excludes_cursor_covered_messages(session, conversat
     eligible = memory.eligible_messages_for_summary(messages, messages[3].id)
 
     assert eligible == messages[4:8]
+
+
+def test_summary_resyncs_after_orphan_to_later_complete_turns(session, conversation):
+    orphan = add_message(
+        session,
+        {
+            "conversation_id": conversation.id,
+            "role": "user",
+            "content": "Orphaned question",
+        },
+    )
+    valid_turns = add_complete_turns(session, conversation.id, 2)
+    add_complete_turns(session, conversation.id, 4)
+    all_messages = (
+        session.query(memory.Message)
+        .filter_by(conversation_id=conversation.id)
+        .order_by(memory.Message.id)
+        .all()
+    )
+
+    eligible = memory.eligible_messages_for_summary(all_messages, None)
+
+    assert eligible == valid_turns
+    assert orphan not in eligible
+
+
+def test_compare_and_set_memory_update_does_not_overwrite_newer_state(
+    session, conversation
+):
+    assert update_conversation_memory_if_current(
+        session,
+        conversation.id,
+        "Newer summary",
+        4,
+        expected_through_message_id=None,
+    )
+
+    assert not update_conversation_memory_if_current(
+        session,
+        conversation.id,
+        "Stale summary",
+        2,
+        expected_through_message_id=None,
+    )
+
+    saved = get_conversation(session, conversation.id)
+    assert (saved.memory_summary, saved.memory_summary_through_message_id) == (
+        "Newer summary",
+        4,
+    )
 
 
 class FailingLLM:

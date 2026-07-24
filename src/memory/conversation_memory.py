@@ -3,7 +3,10 @@
 from sqlalchemy.orm import Session
 
 from src.database.models import Message
-from src.database.repository import get_conversation, update_conversation_memory
+from src.database.repository import (
+    get_conversation,
+    update_conversation_memory_if_current,
+)
 from src.generation.llm_factory import create_llm
 
 
@@ -39,11 +42,14 @@ def eligible_messages_for_summary(
     ]
 
     complete_messages = []
-    for index in range(0, len(eligible_messages) - 1, 2):
+    index = 0
+    while index < len(eligible_messages) - 1:
         user_message, assistant_message = eligible_messages[index : index + 2]
-        if user_message.role != "user" or assistant_message.role != "assistant":
-            break
-        complete_messages.extend((user_message, assistant_message))
+        if user_message.role == "user" and assistant_message.role == "assistant":
+            complete_messages.extend((user_message, assistant_message))
+            index += 2
+        else:
+            index += 1
 
     if len(complete_messages) < SUMMARY_MESSAGE_BATCH:
         return []
@@ -94,12 +100,14 @@ def update_memory_if_eligible(
         summary = getattr(response, "content", response)
         if not isinstance(summary, str) or not summary.strip():
             return False
-        update_conversation_memory(
+        if not update_conversation_memory_if_current(
             session,
             conv_id,
             summary.strip(),
             eligible_messages[-1].id,
-        )
+            conversation.memory_summary_through_message_id,
+        ):
+            return False
     except Exception:
         session.rollback()
         return False

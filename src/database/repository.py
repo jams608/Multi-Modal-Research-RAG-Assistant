@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session
-from sqlalchemy import desc
+from sqlalchemy import desc, update
 
 from src.database.models import Paper, Chunk, ImageRecord, Conversation, Message
 
@@ -157,6 +157,34 @@ def update_conversation_memory(
         conversation.memory_summary = summary
         conversation.memory_summary_through_message_id = through_message_id
         session.commit()
+
+
+def update_conversation_memory_if_current(
+    session: Session,
+    conv_id: str,
+    summary: str,
+    through_message_id: int,
+    expected_through_message_id: int | None,
+) -> bool:
+    """Persist memory only when its cursor has not changed since it was read."""
+    expected_cursor = (
+        Conversation.memory_summary_through_message_id.is_(None)
+        if expected_through_message_id is None
+        else Conversation.memory_summary_through_message_id == expected_through_message_id
+    )
+    result = session.execute(
+        update(Conversation)
+        .where(Conversation.id == conv_id, expected_cursor)
+        .values(
+            memory_summary=summary,
+            memory_summary_through_message_id=through_message_id,
+        )
+    )
+    if result.rowcount != 1:
+        session.rollback()
+        return False
+    session.commit()
+    return True
 
 
 def get_chunk_by_embedding_id(session: Session, embedding_id: str) -> Chunk | None:
