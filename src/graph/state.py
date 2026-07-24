@@ -11,6 +11,7 @@ class RAGState(TypedDict):
     text_results: list[dict]
     image_results: list[dict]
     context: str
+    conversation_context: str
     answer: str
     citations: list[dict]
     provider: str

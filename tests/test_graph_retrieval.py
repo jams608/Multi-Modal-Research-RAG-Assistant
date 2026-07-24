@@ -2,6 +2,15 @@ from src.graph import nodes
 from src.graph.builder import build_graph
 
 
+class _RecordingLlm:
+    def __init__(self):
+        self.calls = []
+
+    def invoke(self, payload):
+        self.calls.append(payload)
+        return type("Response", (), {"content": "answer"})()
+
+
 def test_retrieve_text_recalls_ten_then_reranks_results(monkeypatch):
     recalled = [{"content": f"document {index}"} for index in range(10)]
     search_calls = []
@@ -33,3 +42,37 @@ def test_graph_routes_after_reranking():
     assert ("retrieve_text", "rerank_text") in edges
     assert ("rerank_text", "retrieve_images") in edges
     assert ("rerank_text", "build_context") in edges
+
+
+def test_generate_answer_includes_conversation_context_in_text_prompt(monkeypatch):
+    llm = _RecordingLlm()
+    monkeypatch.setattr(nodes, "create_llm", lambda **kwargs: llm)
+
+    nodes.generate_answer({
+        "query": "What are its limitations?",
+        "context": "[1] Paper context",
+        "conversation_context": "User previously asked about Method X.",
+    })
+
+    prompt = llm.calls[0]
+    assert "Conversation context:\nUser previously asked about Method X." in prompt
+    assert prompt.index("Conversation context:") < prompt.index("Context from papers:")
+
+
+def test_generate_answer_includes_conversation_context_in_multimodal_payload(monkeypatch):
+    llm = _RecordingLlm()
+    monkeypatch.setattr(nodes, "create_llm", lambda **kwargs: llm)
+    monkeypatch.setattr(nodes, "supports_vision", lambda provider, model: True)
+
+    nodes.generate_answer({
+        "query": "What does the figure show?",
+        "context": "[figure_1] Diagram context",
+        "conversation_context": "We are discussing Figure 2.",
+        "retrieval_mode": "multimodal",
+        "image_results": [],
+    })
+
+    payload = llm.calls[0]
+    prompt = payload[0].content[0]["text"]
+    assert "Conversation context:\nWe are discussing Figure 2." in prompt
+    assert prompt.index("Conversation context:") < prompt.index("Context from papers:")

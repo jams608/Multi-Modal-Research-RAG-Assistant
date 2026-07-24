@@ -5,6 +5,9 @@ Be precise and cite sources using [N] notation.
 If the context does not contain enough information to answer the question, \
 say so honestly — do not make up information.
 
+Conversation context:
+{conversation_context}
+
 Context from papers:
 {context}
 
@@ -22,6 +25,9 @@ When discussing figures, describe what the figure shows and reference it by its 
 
 If the context does not contain enough information to answer the question, \
 say so honestly — do not make up information.
+
+Conversation context:
+{conversation_context}
 
 Context from papers:
 {context}

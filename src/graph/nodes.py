@@ -97,6 +97,7 @@ def generate_answer(state: RAGState) -> dict:
 
     prompt_template = MULTIMODAL_RAG_PROMPT if mode == "multimodal" else TEXT_RAG_PROMPT
     text_context = prompt_template.format(
+        conversation_context=state.get("conversation_context", ""),
         context=state["context"],
         question=state["query"],
     )
