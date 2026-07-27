@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     bm25_index_path: str = "./data/bm25/text_index.json"
     sqlite_db_path: str = "./research_rag.db"
     pdf_storage_dir: str = "./storage/papers"
+    local_pdf_inbox_dir: str = "./storage/papers/inbox"
     image_storage_dir: str = "./storage/images"
     parser_audit_dir: str = "./storage/parser_audit"
 

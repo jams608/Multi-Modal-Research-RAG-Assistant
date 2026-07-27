@@ -3,6 +3,16 @@ import sys
 from src.utils.logging_config import setup_logging
 
 
+def streamlit_ui_argv() -> list[str]:
+    return [
+        "streamlit",
+        "run",
+        "src/ui/app.py",
+        "--server.address",
+        "127.0.0.1",
+    ]
+
+
 def main() -> None:
     setup_logging()
     parser = argparse.ArgumentParser(description="Multi-Modal Research RAG Assistant")
@@ -33,7 +43,7 @@ def main() -> None:
     if args.command == "ui":
         from streamlit.web import cli as stcli
 
-        sys.argv = ["streamlit", "run", "src/ui/app.py"]
+        sys.argv = streamlit_ui_argv()
         sys.exit(stcli.main())
 
     elif args.command == "init":
@@ -83,7 +93,7 @@ def main() -> None:
         print("Chat mode: launching Streamlit UI instead for full chat experience.")
         from streamlit.web import cli as stcli
 
-        sys.argv = ["streamlit", "run", "src/ui/app.py"]
+        sys.argv = streamlit_ui_argv()
         sys.exit(stcli.main())
 
     else:
