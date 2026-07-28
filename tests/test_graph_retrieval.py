@@ -59,6 +59,40 @@ def test_generate_answer_includes_conversation_context_in_text_prompt(monkeypatc
     assert prompt.index("Conversation context:") < prompt.index("Context from papers:")
 
 
+def test_generate_answer_passes_explicit_temperature_to_llm(monkeypatch):
+    llm = _RecordingLlm()
+    calls = []
+
+    def fake_create_llm(**kwargs):
+        calls.append(kwargs)
+        return llm
+
+    monkeypatch.setattr(nodes, "create_llm", fake_create_llm)
+
+    nodes.generate_answer({
+        "query": "Summarize the method.",
+        "context": "[1] Paper context",
+        "temperature": 0.8,
+    })
+
+    assert calls == [{"provider": "openai", "model": "gpt-4o", "temperature": 0.8}]
+
+
+def test_generate_answer_defaults_temperature_when_absent(monkeypatch):
+    llm = _RecordingLlm()
+    calls = []
+
+    def fake_create_llm(**kwargs):
+        calls.append(kwargs)
+        return llm
+
+    monkeypatch.setattr(nodes, "create_llm", fake_create_llm)
+
+    nodes.generate_answer({"query": "Summarize the method.", "context": "[1] Paper context"})
+
+    assert calls == [{"provider": "openai", "model": "gpt-4o", "temperature": 0.3}]
+
+
 def test_generate_answer_includes_conversation_context_in_multimodal_payload(monkeypatch):
     llm = _RecordingLlm()
     monkeypatch.setattr(nodes, "create_llm", lambda **kwargs: llm)

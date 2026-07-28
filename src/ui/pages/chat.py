@@ -129,6 +129,7 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
             "messages": [HumanMessage(content=prompt)],
             "provider": settings["provider"],
             "model": settings["model"],
+            "temperature": settings["temperature"],
             "retrieval_mode": settings["retrieval_mode"],
             "conversation_context": conversation_context,
         },

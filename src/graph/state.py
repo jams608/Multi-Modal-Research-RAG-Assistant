@@ -16,3 +16,4 @@ class RAGState(TypedDict):
     citations: list[dict]
     provider: str
     model: str
+    temperature: float

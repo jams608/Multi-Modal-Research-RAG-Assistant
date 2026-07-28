@@ -91,9 +91,10 @@ def build_context(state: RAGState) -> dict:
 def generate_answer(state: RAGState) -> dict:
     provider = state.get("provider", "openai")
     model = state.get("model", "gpt-4o")
+    temperature = state.get("temperature", 0.3)
     mode = state.get("retrieval_mode", "text_only")
 
-    llm = create_llm(provider=provider, model=model)
+    llm = create_llm(provider=provider, model=model, temperature=temperature)
 
     prompt_template = MULTIMODAL_RAG_PROMPT if mode == "multimodal" else TEXT_RAG_PROMPT
     text_context = prompt_template.format(
