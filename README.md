@@ -1,304 +1,171 @@
 # Multi-Modal Research RAG Assistant
 
-基于 LangChain + LangGraph 的多模态研究论文 RAG 智能助手。支持搜索论文、本地存储、向量检索、多模态（文本+图表）问答。
+一个面向研究论文的本地多模态 RAG 助手。它支持从 ArXiv 检索并导入论文，也支持导入本地 PDF；随后可基于论文正文、图表和引用信息进行对话式问答。
 
-## 功能概览
+> 本项目仍在持续迭代中。欢迎提交 Issue、功能建议和 Pull Request。
 
-- **论文搜索与摄入**：通过 Arxiv API 搜索论文，一键下载 PDF 并自动解析入库
-- **多模态向量检索**：文本（1536-d）+ 图像（512-d CLIP）双通道 Embedding，ChromaDB 持久化
-- **RAG 问答**：LangGraph 编排的检索增强生成管线，支持多 LLM 切换
-- **论文库管理**：浏览、筛选、管理已摄入论文，查看提取的图表
-- **多轮对话**：会话持久化到 SQLite，支持对话历史上下文
+## 功能
 
-## 技术架构
+- **论文导入**：搜索 ArXiv 后一键下载并导入 PDF，或从本地 PDF 收件箱批量导入。
+- **PDF 解析与索引**：提取可搜索文本和图表，完成分块、向量化并写入本地存储。
+- **混合文本检索**：结合向量检索和 BM25 关键词检索，再通过本地 CrossEncoder 重排序。
+- **多模态问答**：可按文本模式或多模态模式检索论文内容和图表，并在回答中提供来源引用。
+- **论文库管理**：查看已导入论文、文本块和图表，并支持删除论文及其关联索引。
+- **会话记忆**：会话历史保存在 SQLite；近期完整对话和滚动摘要会作为回答生成的上下文，但不会改变检索查询。
 
+## 架构概览
+
+```text
+ArXiv 搜索 / 本地 PDF
+        |
+        v
+PDF 解析 -> 文本分块与图表提取 -> 向量索引、BM25 索引和 SQLite
+        |
+        v
+用户提问 -> 混合文本检索 -> 重排序 -> 可选图表检索 -> LLM 生成带引用的回答
 ```
-搜索论文(Arxiv) → 下载PDF → 解析(文字+图表)
-                              ↓
-文本 → text-embedding-3-small → ChromaDB text_collection
-图表 → CLIP ViT-B/32          → ChromaDB image_collection
-                              ↓
-用户提问 → classify → retrieve → build_context → LLM生成 → 带引用回答
-```
 
-## 项目结构
+核心组件包括：
 
-```
-Multi-Modal Research RAG Assistant/
-├── main.py                          # CLI 入口
-├── requirements.txt                 # Python 依赖
-├── .env.example                     # 环境变量模板
-│
-├── src/
-│   ├── config/                      # 配置管理
-│   │   ├── settings.py              # Pydantic BaseSettings
-│   │   └── llm_registry.py          # LLM Provider 注册表
-│   │
-│   ├── database/                    # 数据持久层
-│   │   ├── models.py                # ORM: Paper, Chunk, ImageRecord, Conversation, Message
-│   │   ├── connection.py            # SQLAlchemy 引擎
-│   │   └── repository.py            # CRUD 函数
-│   │
-│   ├── ingestion/                   # 论文摄入管线
-│   │   ├── arxiv_client.py          # Arxiv API 搜索 + PDF 下载
-│   │   ├── semantic_scholar.py      # Semantic Scholar 元数据补充
-│   │   ├── pdf_parser.py            # PDF 文本 + 图表提取 (PyMuPDF)
-│   │   └── chunker.py               # 文本分段 (RecursiveCharacterTextSplitter)
-│   │
-│   ├── embeddings/                  # 向量化
-│   │   ├── text_embedder.py         # text-embedding-3-small
-│   │   ├── image_embedder.py        # CLIP ViT-B/32
-│   │   └── embed_pipeline.py        # 编排: chunk → embed → store
-│   │
-│   ├── retrieval/                   # 检索层
-│   │   ├── vector_store.py          # ChromaDB 双集合管理
-│   │   ├── searcher.py              # 多模态检索
-│   │   └── reranker.py              # Cross-encoder 重排序
-│   │
-│   ├── generation/                  # LLM 层
-│   │   ├── llm_factory.py           # 多 Provider 工厂
-│   │   └── prompts.py               # RAG Prompt 模板
-│   │
-│   ├── graph/                       # LangGraph 管线
-│   │   ├── state.py                 # RAGState 定义
-│   │   ├── nodes.py                 # 图节点函数
-│   │   └── builder.py               # StateGraph 构建
-│   │
-│   └── ui/                          # Streamlit 界面
-│       ├── app.py                   # 入口 + 导航
-│       ├── pages/
-│       │   ├── search_ingest.py     # 搜索与摄入
-│       │   ├── library.py           # 论文库管理
-│       │   └── chat.py              # RAG 对话
-│       └── components/
-│           ├── paper_card.py        # 论文卡片
-│           ├── chat_renderer.py     # 消息渲染
-│           └── settings_panel.py    # LLM 设置面板
-│
-├── data/                            # 向量数据库
-│   ├── chroma_text/                 # 文本向量持久化
-│   └── chroma_images/               # 图像向量持久化
-│
-├── storage/                         # 文件存储
-│   ├── papers/                      # 下载的 PDF
-│   └── images/                      # 提取的图表
-│
-└── tests/                           # 测试
-```
+- `src/ui/`：Streamlit 界面，包括 Search & Ingest、Local Ingest、Library 和 Chat 页面。
+- `src/ingestion/`：ArXiv 下载、本地 PDF 导入、PDF 解析和分块流程。
+- `src/retrieval/`：Chroma 向量检索、BM25 索引和重排序。
+- `src/graph/`：由 LangGraph 编排的检索、上下文构建和回答生成流程。
+- `src/memory/`：按会话维护近期消息与滚动摘要。
+- `src/database/`：SQLite 与 SQLAlchemy 持久化模型。
 
 ## 快速开始
 
-### 1. 环境要求
+### 环境要求
 
 - Python 3.11+
-- Windows / macOS / Linux
-- 至少一个 LLM API Key（OpenAI / Anthropic / DeepSeek）
-- 多模态功能需要 PyTorch ~2GB（可选）
+- 至少一个可用的 LLM API Key
+- 网络访问，用于调用 LLM、检索 ArXiv 或首次下载本地模型
 
-### 2. 安装
+多模态图表检索依赖 PyTorch、Transformers 和 CLIP；首次运行还可能下载本地嵌入与重排序模型。
 
-```bash
-# 克隆项目后进入目录
+### 安装
+
+```powershell
+git clone https://github.com/jams608/Multi-Modal-Research-RAG-Assistant.git
 cd "Multi-Modal Research RAG Assistant"
 
-# 创建虚拟环境 (推荐)
 python -m venv .venv
-source .venv/bin/activate   # Linux/macOS
-# 或
-.venv\Scripts\activate       # Windows
-
-# 安装依赖
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 3. 配置
+Linux/macOS 激活虚拟环境：
 
 ```bash
-# 复制环境变量模板
-cp .env.example .env
-
-# 编辑 .env，填入至少一个 API Key
-# 支持三种 LLM Provider，按需填写：
-
-OPENAI_API_KEY=sk-...           # OpenAI (推荐，Embeding 必须)
-ANTHROPIC_API_KEY=sk-ant-...    # Claude (可选)
-DEEPSEEK_API_KEY=sk-...         # DeepSeek (可选)
+source .venv/bin/activate
 ```
 
-> **注意**：文本 Embedding 使用 OpenAI 的 `text-embedding-3-small`，因此 **必须配置 OPENAI_API_KEY**。如果只用 DeepSeek 做生成，Embedding 仍需要 OpenAI Key。
+### 配置
 
-> 本地模型权重、向量索引、已下载论文、提取图片和 SQLite 数据不会提交到 GitHub。安装依赖后运行 `python main.py init`，再摄入论文即可重建运行数据；使用本地嵌入模型时，请在 `.env` 中配置本地模型路径。
+从模板创建本地配置文件：
 
-### 4. 初始化
+```powershell
+Copy-Item .env.example .env
+```
 
-```bash
-# 初始化数据库（自动创建 SQLite 表）
+编辑 `.env`，至少配置一个用于生成回答的服务。例如：
+
+```dotenv
+OPENAI_API_KEY=your_openai_api_key
+ANTHROPIC_API_KEY=your_anthropic_api_key
+DEEPSEEK_API_KEY=your_deepseek_api_key
+```
+
+默认配置使用 OpenAI 作为 LLM 提供方。数据与模型路径、默认模型和嵌入模型均可在 `.env` 中覆盖，完整字段见 [`.env.example`](.env.example)。
+
+### 初始化并启动
+
+```powershell
 python main.py init
+python main.py ui
 ```
 
-### 5. 启动
+打开 <http://127.0.0.1:8501> 使用界面。也可以直接运行：
 
-```bash
-# 方式一：通过 main.py 启动
-python main.py ui
-
-# 方式二：直接启动 Streamlit
+```powershell
 streamlit run src/ui/app.py
 ```
 
-浏览器打开 `http://localhost:8501` 即可使用。
+## 使用方式
 
-## 使用指南
+### 导入论文
 
-### 界面一：Search & Ingest（论文搜索与摄入）
+**ArXiv 导入**
 
-1. 在搜索框输入关键词，如 `attention mechanism`、`RAG retrieval augmented generation`、`CLIP multimodal`
-2. 调整 `Max results` 控制返回数量
-3. 点击 **Search** 搜索 Arxiv
-4. 浏览搜索结果卡片，点击 **Ingest** 摄入感兴趣的论文
-5. 摄入过程自动执行：下载 PDF → 提取文字 → 分段 → Embedding → 存入向量库
-6. 进度提示会显示提取了多少文本块和图表
+1. 打开 **Search & Ingest**。
+2. 输入检索关键词并设置结果数量。
+3. 在结果卡片中选择要导入的论文。
 
-### 界面二：Library（论文库管理）
+导入流程会下载 PDF，提取文本和图表，并建立本地索引。导入期间还会尝试通过 Semantic Scholar 补充论文引用相关的元数据；该步骤失败不会阻断导入。
 
-- 查看所有已摄入论文，支持按标题/摘要筛选
-- 点击论文展开详情：摘要、引用数、提取的图表缩略图
-- 可执行 **Delete** 删除论文（级联删除向量、PDF、图片）
-- 查看每篇论文的文本块数量和图表数量
+**本地 PDF 导入**
 
-### 界面三：Chat（RAG 对话）
+1. 将 PDF 放入 `storage/papers/inbox/`，或在 `.env` 中通过 `LOCAL_PDF_INBOX_DIR` 覆盖该路径。
+2. 打开 **Local Ingest**，确认待处理文件后选择导入。
+3. 成功导入的文件会归档；重复或解析失败的文件会保留，以便检查后重试。
 
-1. 左侧边栏选择 LLM Provider 和 Model：
-   - **OpenAI**：gpt-4o / gpt-4o-mini / gpt-4-turbo
-   - **Claude**：claude-sonnet-4 / claude-3-5-sonnet / claude-3-opus
-   - **DeepSeek**：deepseek-chat / deepseek-reasoner
-2. 选择检索模式：
-   - **Text Only**：仅检索文本块（所有模型支持）
-   - **Multimodal**：同时检索图表（仅 vision 模型，DeepSeek 不支持）
-3. 调整 Temperature 控制回答创造性
-4. 底部输入框提问，回答会附带 **Sources** 引用来源
+导入的 PDF 需要包含可提取的文本。扫描件或无可搜索文本的 PDF 会报告失败。
 
-### CLI 模式
+### 与论文对话
 
-Streamlit 之外也支持命令行操作：
+在 **Chat** 页面选择 LLM 提供方、模型和检索模式后提问：
 
-```bash
-# 搜索论文
-python main.py search "transformer architecture" --max-results 5
+- **文本模式**：检索论文文本块，使用向量与 BM25 混合检索并重排序。
+- **多模态模式**：在文本检索基础上检索相关图表；所选模型需要支持视觉输入。
 
-# 摄入指定论文
-python main.py ingest 1706.03762
+回答会显示使用的论文片段和图表来源。会话的最近对话与摘要仅被加入回答提示词，用于理解上下文，不会作为新的检索关键词。
 
-# 初始化数据库
+### 命令行
+
+```powershell
+# 初始化 SQLite 数据库和存储目录
 python main.py init
+
+# 搜索 ArXiv
+python main.py search "multimodal retrieval" --max-results 5
+
+# 按 ArXiv ID 导入论文
+python main.py ingest 1706.03762
 ```
 
-## 数据模型
+## 数据与安全边界
 
-### SQLite 数据库
+本仓库是可复现的源代码仓库，不包含运行时数据或下载的模型。以下内容会在本地生成，且已由 `.gitignore` 排除：
 
-| 表 | 用途 | 关键字段 |
-|---|---|---|
-| `papers` | 论文元数据 | arxiv_id(唯一), title, authors(JSON), abstract, pdf_path, citation_count |
-| `chunks` | 文本分段 | paper_id(FK), chunk_index, content, chunk_type, embedding_id |
-| `images` | 提取的图表 | paper_id(FK), image_path, caption, figure_number, embedding_id |
-| `conversations` | 对话会话 | title, llm_provider, llm_model |
-| `messages` | 对话消息 | conversation_id(FK), role, content, cited_paper_ids(JSON) |
+- `.env` 中的 API Key 和本地配置
+- `models/` 中的模型权重
+- `data/` 中的 Chroma 与 BM25 索引
+- `storage/` 中的 PDF、提取图表和解析审计结果
+- `research_rag.db` 中的 SQLite 论文库与会话数据
 
-### ChromaDB 向量库
+全新克隆后，请安装依赖、创建 `.env`、运行 `python main.py init`，再重新导入论文以重建本地运行状态。请勿提交 API Key、PDF、数据库、模型文件或其他敏感数据。
 
-| Collection | 维度 | 用途 |
-|---|---|---|
-| `text_chunks` | 1536-d | 论文文本块向量 |
-| `image_chunks` | 512-d | 图表图像向量 (CLIP) |
+## 测试
 
-## RAG 管线详解
-
-```
-用户提问
-    │
-    ▼
-[classify_query]    ← 关键词匹配判断检索模式 (text_only / multimodal)
-    │
-    ├── text_only ────────────────────┐
-    │                                  │
-    └── multimodal ── [retrieve_images]│
-         (CLIP text→image检索)         │
-                       │               │
-                       └───────────────┤
-                                       ▼
-                               [retrieve_text]
-                              (text-embedding检索)
-                                       │
-                                       ▼
-                               [build_context]
-                           (组装文本引用 + 图片引用)
-                                       │
-                                       ▼
-                              [generate_answer]
-                                (LLM 流式生成)
-                                       │
-                                       ▼
-                              [format_output]
-                            (提取引用，格式化输出)
+```powershell
+python -m pytest tests -q
 ```
 
-## 配置参考
+## 贡献
 
-`.env` 完整配置项说明：
+欢迎通过 Issue 报告缺陷、提出功能建议或讨论使用体验。提交 Issue 时，请提供复现步骤、预期行为、实际行为、运行环境和必要的脱敏日志。
 
-| 变量 | 说明 | 默认值 |
-|---|---|---|
-| `OPENAI_API_KEY` | OpenAI API Key（必须） | - |
-| `ANTHROPIC_API_KEY` | Anthropic API Key | - |
-| `DEEPSEEK_API_KEY` | DeepSeek API Key | - |
-| `DEFAULT_LLM_PROVIDER` | 默认 LLM 提供商 | `openai` |
-| `DEFAULT_LLM_MODEL` | 默认模型 | `gpt-4o` |
-| `CHROMA_TEXT_PERSIST_DIR` | 文本向量存储路径 | `./data/chroma_text` |
-| `CHROMA_IMAGE_PERSIST_DIR` | 图像向量存储路径 | `./data/chroma_images` |
-| `SQLITE_DB_PATH` | SQLite 数据库路径 | `./research_rag.db` |
-| `PDF_STORAGE_DIR` | PDF 存储路径 | `./storage/papers` |
-| `IMAGE_STORAGE_DIR` | 图片存储路径 | `./storage/images` |
-| `EMBEDDING_MODEL` | 文本 Embedding 模型 | `text-embedding-3-small` |
-| `CLIP_MODEL_NAME` | CLIP 模型名称 | `openai/clip-vit-base-patch32` |
+提交 Pull Request 前，请：
 
-## 多模态 vs 纯文本模式
+1. 基于最新的目标分支创建清晰、聚焦的改动。
+2. 为行为改动补充或更新测试，并运行相关测试。
+3. 在 PR 描述中说明问题、解决方案和验证结果。
+4. 不要提交 `.env`、API Key、模型权重、论文 PDF、数据库或生成的索引。
 
-| 特性 | 纯文本模式 | 多模态模式 |
-|---|---|---|
-| 回答问题 | 基于论文文本 | 基于文本 + 图表 |
-| Embedding | text-embedding-3-small | text-embedding-3-small + CLIP |
-| LLM 要求 | 任意模型 | vision 模型 (GPT-4o / Claude 3.5+) |
-| 回答含图 | 否 | 是（图片 base64 内联） |
-| 依赖 | 基础依赖 | + torch + transformers |
-| 触发词 | - | "figure", "diagram", "chart", "show me"... |
+涉及安全问题或凭据泄露时，请不要在公开 Issue 中暴露敏感信息；先移除或替换敏感值，再说明影响范围。
 
-## 运行测试
+## 许可证
 
-```bash
-pip install pytest
-python -m pytest tests/ -v
-```
-
-## 注意事项
-
-1. **API 费用**：摄入论文时会调用 OpenAI Embedding API，每篇论文约产生数百次 Embedding 请求
-2. **Arxiv 限速**：搜索间隔 0.5 秒，大量搜索需耐心等待
-3. **PDF 图表提取**：矢量图（非嵌入图片）提取精度有限，PyMuPDF 用光栅化方案处理
-4. **DeepSeek 限制**：不支持多模态（vision），仅可用于纯文本模式
-5. **torch 体积**：首次安装约 2GB，仅 CPU 推理可接受；若不需要多模态可跳过安装
-6. **ChromaDB**：使用本地持久化模式，数据存储在 `data/` 目录
-
-## 常见问题
-
-**Q: 摄入论文时报错 "Failed to connect to github.com"？**
-A: 这是 `arxiv` 包首次运行拉取 taxonomy 文件，需要能访问 GitHub。如网络受限，可设置代理或手动下载。
-
-**Q: 多模态模式为什么不可选？**
-A: 需要满足两个条件：1) 安装了 `torch` + `transformers`；2) 选择了支持 vision 的模型（GPT-4o 或 Claude 3+）
-
-**Q: 如何只使用本地模型？**
-A: 目前不支持纯本地部署。如需本地 Embedding，可修改 `text_embedder.py` 和 `image_embedder.py` 使用对应本地模型。
-
-**Q: 数据如何迁移？**
-A: 复制 `research_rag.db` + `data/` + `storage/` 三个目录即可完整迁移。
+本项目采用 [MIT License](LICENSE) 开源。
