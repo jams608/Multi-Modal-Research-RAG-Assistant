@@ -3,6 +3,22 @@ import streamlit as st
 from src.config.llm_registry import LLMProvider, PROVIDER_MODELS
 from src.generation.llm_factory import supports_vision
 
+_CUSTOM_MODEL_OPTION = "Custom model..."
+_SESSION_SETTING_PREFIXES = (
+    "settings_provider",
+    "settings_model_",
+    "settings_custom_model_",
+    "settings_api_key_",
+    "settings_mode",
+    "settings_temperature",
+)
+
+
+def _clear_session_settings() -> None:
+    for key in list(st.session_state):
+        if key.startswith(_SESSION_SETTING_PREFIXES):
+            st.session_state.pop(key, None)
+
 
 def render_settings_panel() -> dict:
     with st.sidebar.expander("LLM Settings", expanded=True):
@@ -14,12 +30,27 @@ def render_settings_panel() -> dict:
         )
 
         models = PROVIDER_MODELS.get(LLMProvider(provider), [])
-        model = st.selectbox(
+        model_choice = st.selectbox(
             "Model",
-            options=models,
+            options=[*models, _CUSTOM_MODEL_OPTION],
             index=0,
-            key="settings_model",
+            key=f"settings_model_{provider}",
         )
+        if model_choice == _CUSTOM_MODEL_OPTION:
+            model = st.text_input(
+                "Custom model ID",
+                placeholder="Enter the exact provider model ID",
+                key=f"settings_custom_model_{provider}",
+            ).strip()
+        else:
+            model = model_choice
+
+        api_key = st.text_input(
+            "API Key",
+            type="password",
+            placeholder="Leave blank to use the local .env value",
+            key=f"settings_api_key_{provider}",
+        ).strip()
 
         mode_options = ["Text Only"]
         if supports_vision(provider, model):
@@ -42,9 +73,21 @@ def render_settings_panel() -> dict:
             key="settings_temperature",
         )
 
+        st.caption(
+            "The selected model and API key stay in this Streamlit session. "
+            "They are not written to Git or the application database."
+        )
+        st.button(
+            "Clear session credentials",
+            key="clear_session_credentials",
+            on_click=_clear_session_settings,
+            use_container_width=True,
+        )
+
     return {
         "provider": provider,
         "model": model,
+        "api_key": api_key or None,
         "retrieval_mode": "multimodal" if retrieval_mode == "Multimodal" else "text_only",
         "temperature": temperature,
     }

@@ -12,6 +12,10 @@ from src.database.repository import (
     add_message,
 )
 from src.graph.builder import get_graph
+from src.generation.runtime_credentials import (
+    RuntimeCredentials,
+    temporary_runtime_credentials,
+)
 from src.memory.conversation_memory import (
     prepare_conversation_context,
     update_memory_if_eligible,
@@ -36,8 +40,8 @@ if st.sidebar.button("+ New Conversation", use_container_width=True):
         conv = create_conversation(
             session,
             title="New Conversation",
-            llm_provider=settings["provider"],
-            llm_model=settings["model"],
+            llm_provider="session-only",
+            llm_model="session-only",
         )
         st.session_state["current_conv_id"] = conv.id
         st.session_state["messages"] = []
@@ -77,8 +81,8 @@ if "current_conv_id" not in st.session_state:
         conv = create_conversation(
             session,
             title="New Conversation",
-            llm_provider=settings["provider"],
-            llm_model=settings["model"],
+            llm_provider="session-only",
+            llm_model="session-only",
         )
         st.session_state["current_conv_id"] = conv.id
     finally:
@@ -98,6 +102,10 @@ for msg in st.session_state["messages"]:
 
 # Chat input
 if prompt := st.chat_input("Ask a question about your research papers..."):
+    if not settings["model"]:
+        st.error("Select a model or enter a custom model ID before chatting.")
+        st.stop()
+
     st.session_state["messages"].append({"role": "user", "content": prompt, "citations": []})
     render_message("user", prompt)
 
@@ -123,18 +131,27 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
 
     # Invoke RAG graph
     graph = get_graph()
-    result = graph.invoke(
-        {
-            "query": prompt,
-            "messages": [HumanMessage(content=prompt)],
-            "provider": settings["provider"],
-            "model": settings["model"],
-            "temperature": settings["temperature"],
-            "retrieval_mode": settings["retrieval_mode"],
-            "conversation_context": conversation_context,
-        },
-        config={"configurable": {"thread_id": st.session_state["current_conv_id"]}},
+    runtime = RuntimeCredentials(
+        provider=settings["provider"],
+        model=settings["model"],
+        temperature=settings["temperature"],
+        api_key=settings["api_key"],
     )
+    with temporary_runtime_credentials(runtime) as credential_id:
+        result = graph.invoke(
+            {
+                "query": prompt,
+                "messages": [HumanMessage(content=prompt)],
+                "retrieval_mode": settings["retrieval_mode"],
+                "conversation_context": conversation_context,
+            },
+            config={
+                "configurable": {
+                    "thread_id": st.session_state["current_conv_id"],
+                    "runtime_credential_id": credential_id,
+                }
+            },
+        )
 
     answer = result.get("answer", "Sorry, I could not generate an answer.")
     citations = result.get("citations", [])
@@ -161,6 +178,7 @@ if prompt := st.chat_input("Ask a question about your research papers..."):
                 st.session_state["current_conv_id"],
                 settings["provider"],
                 settings["model"],
+                settings["api_key"],
             )
         finally:
             session.close()

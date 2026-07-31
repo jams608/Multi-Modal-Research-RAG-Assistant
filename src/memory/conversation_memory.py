@@ -87,7 +87,11 @@ Return only the updated summary."""
 
 
 def update_memory_if_eligible(
-    session: Session, conv_id: str, provider: str, model: str
+    session: Session,
+    conv_id: str,
+    provider: str,
+    model: str,
+    api_key: str | None = None,
 ) -> bool:
     """Summarize expired turns, preserving existing state on any failure."""
     conversation = get_conversation(session, conv_id)
@@ -107,7 +111,12 @@ def update_memory_if_eligible(
         return False
 
     try:
-        llm = create_llm(provider=provider, model=model, temperature=0.0)
+        llm = create_llm(
+            provider=provider,
+            model=model,
+            temperature=0.0,
+            api_key=api_key,
+        )
         response = llm.invoke(_summary_prompt(conversation.memory_summary, eligible_messages))
         summary = getattr(response, "content", response)
         if not isinstance(summary, str) or not summary.strip():

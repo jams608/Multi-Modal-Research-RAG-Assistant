@@ -5,12 +5,14 @@ from pathlib import Path
 
 from PIL import Image
 from langchain_core.messages import HumanMessage, AIMessage
+from langchain_core.runnables import RunnableConfig
 
 from src.graph.state import RAGState
 from src.retrieval.reranker import rerank
 from src.retrieval.searcher import search
 from src.generation.llm_factory import create_llm, supports_vision
 from src.generation.prompts import TEXT_RAG_PROMPT, MULTIMODAL_RAG_PROMPT
+from src.generation.runtime_credentials import get_runtime_credentials
 
 _MULTIMODAL_KEYWORDS = [
     "figure", "image", "diagram", "plot", "chart", "table",
@@ -132,13 +134,31 @@ def build_context(state: RAGState) -> dict:
     return {"context": "\n\n".join(parts), "citations": citations}
 
 
-def generate_answer(state: RAGState) -> dict:
-    provider = state.get("provider", "openai")
-    model = state.get("model", "gpt-4o")
-    temperature = state.get("temperature", 0.3)
+def generate_answer(
+    state: RAGState,
+    config: RunnableConfig | None = None,
+) -> dict:
+    configurable = (config or {}).get("configurable", {})
+    credentials = get_runtime_credentials(
+        str(configurable.get("runtime_credential_id", ""))
+    )
+    provider = credentials.provider if credentials else state.get("provider", "openai")
+    model = credentials.model if credentials else state.get("model", "gpt-4o")
+    temperature = (
+        credentials.temperature
+        if credentials
+        else state.get("temperature", 0.3)
+    )
     mode = state.get("retrieval_mode", "text_only")
 
-    llm = create_llm(provider=provider, model=model, temperature=temperature)
+    llm_kwargs = {
+        "provider": provider,
+        "model": model,
+        "temperature": temperature,
+    }
+    if credentials:
+        llm_kwargs["api_key"] = credentials.api_key
+    llm = create_llm(**llm_kwargs)
 
     prompt_template = MULTIMODAL_RAG_PROMPT if mode == "multimodal" else TEXT_RAG_PROMPT
     text_context = prompt_template.format(
