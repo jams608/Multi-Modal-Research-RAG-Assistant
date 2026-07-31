@@ -1,4 +1,5 @@
 import base64
+import logging
 from io import BytesIO
 from pathlib import Path
 
@@ -18,6 +19,10 @@ _MULTIMODAL_KEYWORDS = [
     "see the", "display", "depict", "schematic", "picture",
     "photo", "drawing",
 ]
+_FINAL_TEXT_K = 5
+_DEFAULT_RERANKER_CANDIDATE_K = 10
+_MAX_RERANKER_CANDIDATE_K = 100
+logger = logging.getLogger(__name__)
 
 
 def classify_query(state: RAGState) -> dict:
@@ -33,12 +38,49 @@ def classify_query(state: RAGState) -> dict:
 
 
 def retrieve_text(state: RAGState) -> dict:
-    results = search(state["query"], k_text=10, mode="text_only")
-    return {"text_results": results["text_results"]}
+    use_reranker = state.get("use_reranker", True)
+    candidate_k = _FINAL_TEXT_K
+    if use_reranker:
+        requested_k = state.get(
+            "reranker_candidate_k",
+            _DEFAULT_RERANKER_CANDIDATE_K,
+        )
+        candidate_k = min(
+            max(_FINAL_TEXT_K, int(requested_k)),
+            _MAX_RERANKER_CANDIDATE_K,
+        )
+    results = search(state["query"], k_text=candidate_k, mode="text_only")
+    return {
+        "text_results": results["text_results"],
+        "retrieved_candidates": len(results["text_results"]),
+    }
 
 
 def rerank_text(state: RAGState) -> dict:
-    return {"text_results": rerank(state["query"], state.get("text_results", []), top_k=5)}
+    candidates = state.get("text_results", [])
+    if not state.get("use_reranker", True) or len(candidates) <= 1:
+        return {
+            "text_results": candidates[:_FINAL_TEXT_K],
+            "reranker_applied": False,
+            "reranker_error": "",
+        }
+    try:
+        ranked = rerank(state["query"], candidates, top_k=_FINAL_TEXT_K)
+    except Exception:
+        logger.exception("Reranker failed; preserving the hybrid retrieval order.")
+        return {
+            "text_results": candidates[:_FINAL_TEXT_K],
+            "reranker_applied": False,
+            "reranker_error": (
+                "Reranker could not be loaded or executed; "
+                "Dense+BM25 ranking was used instead."
+            ),
+        }
+    return {
+        "text_results": ranked,
+        "reranker_applied": True,
+        "reranker_error": "",
+    }
 
 
 def retrieve_images(state: RAGState) -> dict:
@@ -66,6 +108,8 @@ def build_context(state: RAGState) -> dict:
             "paper_title": tr["paper_title"],
             "content_snippet": tr["content"][:200],
             "page_number": tr.get("page_number"),
+            "retrieval_score": tr.get("score"),
+            "rerank_score": tr.get("rerank_score"),
         })
 
     if mode == "multimodal" and image_results:

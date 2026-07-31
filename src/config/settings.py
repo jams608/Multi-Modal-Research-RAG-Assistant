@@ -27,6 +27,10 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     bge_model_local_path: str = "./models/bge-m3/BAAI/bge-m3"
     clip_model_name: str = "openai/clip-vit-base-patch32"
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    reranker_local_path: str = "./models/bge-reranker-v2-m3"
+    reranker_max_length: int = 512
+    reranker_batch_size: int = 16
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 
