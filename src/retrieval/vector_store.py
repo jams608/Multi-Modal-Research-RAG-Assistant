@@ -107,3 +107,62 @@ def delete_by_paper_id(paper_id: str) -> None:
     ic.delete(where={"paper_id": paper_id})
     fc.delete(where={"paper_id": paper_id})
     BM25Store(settings.bm25_index_path).delete_paper(paper_id)
+
+
+def sync_texts_for_paper(
+    paper_id: str,
+    ids: list[str],
+    embeddings: list[list[float]],
+    metadatas: list[dict],
+    documents: list[str],
+) -> None:
+    collection = get_text_collection()
+    if ids:
+        collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            metadatas=metadatas,
+            documents=documents,
+        )
+    _delete_stale_paper_ids(collection, paper_id, set(ids))
+
+
+def sync_images_for_paper(
+    paper_id: str,
+    ids: list[str],
+    embeddings: list[list[float]],
+    metadatas: list[dict],
+) -> None:
+    collection = get_image_collection()
+    if ids:
+        collection.upsert(ids=ids, embeddings=embeddings, metadatas=metadatas)
+    _delete_stale_paper_ids(collection, paper_id, set(ids))
+
+
+def sync_figure_captions_for_paper(
+    paper_id: str,
+    ids: list[str],
+    embeddings: list[list[float]],
+    metadatas: list[dict],
+    documents: list[str],
+) -> None:
+    collection = get_figure_caption_collection()
+    if ids:
+        collection.upsert(
+            ids=ids,
+            embeddings=embeddings,
+            metadatas=metadatas,
+            documents=documents,
+        )
+    _delete_stale_paper_ids(collection, paper_id, set(ids))
+
+
+def _delete_stale_paper_ids(
+    collection: chromadb.Collection,
+    paper_id: str,
+    current_ids: set[str],
+) -> None:
+    existing = collection.get(where={"paper_id": paper_id})
+    stale_ids = sorted(set(existing.get("ids", [])) - current_ids)
+    if stale_ids:
+        collection.delete(ids=stale_ids)

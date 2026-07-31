@@ -60,6 +60,23 @@ class BM25Store:
         self._persist()
         self._rebuild()
 
+    def replace_paper(self, paper_id: str, chunks: list[dict]) -> None:
+        """Atomically replace all BM25 entries for one paper."""
+        retained = [
+            chunk for chunk in self._chunks if chunk["paper_id"] != paper_id
+        ]
+        replacements = [
+            {
+                "chunk_id": chunk["chunk_id"],
+                "paper_id": paper_id,
+                "content": chunk["content"],
+            }
+            for chunk in chunks
+        ]
+        self._chunks = retained + replacements
+        self._persist()
+        self._rebuild()
+
     def _load_chunks(self) -> list[dict]:
         if not self.index_path.exists():
             return []

@@ -2,6 +2,7 @@ import streamlit as st
 
 from src.database.connection import get_session, init_db
 from src.database.repository import list_papers, delete_paper, get_images_by_paper, get_chunks_by_paper
+from src.embeddings.embed_pipeline import reindex_paper_vectors
 from src.retrieval.vector_store import delete_by_paper_id
 
 init_db()
@@ -38,7 +39,12 @@ try:
 
                     images = get_images_by_paper(session, paper.id)
                     chunks = get_chunks_by_paper(session, paper.id)
-                    st.caption(f"{len(chunks)} text chunks, {len(images)} figures")
+                    indexed_chunks = sum(1 for chunk in chunks if chunk.embedding_id)
+                    indexed_images = sum(1 for image in images if image.embedding_id)
+                    st.caption(
+                        f"{len(chunks)} text chunks ({indexed_chunks} indexed), "
+                        f"{len(images)} images ({indexed_images} indexed)"
+                    )
 
                     if images:
                         st.subheader("Figures")
@@ -51,6 +57,21 @@ try:
                                     st.caption(f"Figure {img.figure_number}")
 
                 with c2:
+                    if st.button(
+                        ":arrows_counterclockwise: Reindex",
+                        key=f"reindex_{paper.id}",
+                    ):
+                        try:
+                            with st.spinner("Rebuilding retrieval indexes..."):
+                                result = reindex_paper_vectors(paper.id)
+                        except Exception as exc:
+                            st.error(f"Reindex failed: {exc}")
+                        else:
+                            st.success(
+                                f"Indexed {result.text_chunks} text chunks and "
+                                f"{result.indexed_images} captioned images."
+                            )
+                            st.rerun()
                     if st.button(":wastebasket: Delete", key=f"del_{paper.id}"):
                         delete_by_paper_id(paper.id)
                         delete_paper(session, paper.id)

@@ -41,6 +41,27 @@ def test_store_persists_searches_and_deletes_paper(tmp_path):
     assert BM25Store(path).search("contrastive", k=10) == []
 
 
+def test_replace_paper_removes_stale_chunks_and_keeps_other_papers(tmp_path):
+    path = tmp_path / "bm25_index.json"
+    store = BM25Store(path)
+    store.upsert(
+        [
+            {"chunk_id": "old", "paper_id": "paper-a", "content": "old term"},
+            {"chunk_id": "keep", "paper_id": "paper-b", "content": "keep term"},
+        ]
+    )
+
+    store.replace_paper(
+        "paper-a",
+        [{"chunk_id": "new", "paper_id": "paper-a", "content": "new term"}],
+    )
+
+    reloaded = BM25Store(path)
+    assert reloaded.search("old", k=10) == []
+    assert reloaded.search("new", k=10)[0]["chunk_id"] == "new"
+    assert reloaded.search("keep", k=10)[0]["chunk_id"] == "keep"
+
+
 def test_process_paper_text_adds_persisted_chunks_to_bm25(monkeypatch):
     recorded = []
     stored = SimpleNamespace(
@@ -64,7 +85,8 @@ def test_process_paper_text_adds_persisted_chunks_to_bm25(monkeypatch):
         def __init__(self, index_path):
             pass
 
-        def upsert(self, chunks):
+        def replace_paper(self, paper_id, chunks):
+            assert paper_id == "paper-1"
             recorded.extend(chunks)
 
     monkeypatch.setattr(embed_pipeline, "get_session", lambda: FakeSession())
@@ -72,7 +94,11 @@ def test_process_paper_text_adds_persisted_chunks_to_bm25(monkeypatch):
         embed_pipeline, "add_chunks_bulk", lambda session, chunks: [stored]
     )
     monkeypatch.setattr(embed_pipeline, "embed_texts", lambda texts: [[0.1]])
-    monkeypatch.setattr(embed_pipeline, "add_texts", lambda **kwargs: None)
+    monkeypatch.setattr(
+        embed_pipeline,
+        "sync_texts_for_paper",
+        lambda *args, **kwargs: None,
+    )
     monkeypatch.setattr(embed_pipeline, "BM25Store", FakeBM25Store, raising=False)
 
     embed_pipeline.process_paper_text("paper-1", [{"content": "retrieval text"}])
